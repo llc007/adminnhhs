@@ -870,7 +870,18 @@ new #[Title('Asistencia y Alertas')] class extends Component
         </div>
 
         {{-- Tabla principal --}}
-        <flux:card class="overflow-hidden shadow-sm p-0 border border-zinc-200 dark:border-zinc-800">
+        <flux:card class="relative overflow-hidden shadow-sm p-0 border border-zinc-200 dark:border-zinc-800">
+            <div
+                wire:loading.flex
+                wire:target="cursoSeleccionado, mesSeleccionado, filtroAlerta, search, sort, seleccionarFiltroAlerta"
+                class="absolute inset-0 z-20 items-center justify-center bg-white/75 backdrop-blur-[1px] dark:bg-zinc-900/75"
+            >
+                <div class="flex items-center gap-2.5 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 shadow-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+                    <flux:icon.loading variant="mini" class="text-zinc-600 dark:text-zinc-300" />
+                    <span>Cargando asistencia...</span>
+                </div>
+            </div>
+
             @if (! $this->debeMostrarTabla)
                 <div class="p-10 text-center">
                     <flux:heading size="lg">Selecciona un curso para comenzar</flux:heading>

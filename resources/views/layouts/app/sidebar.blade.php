@@ -5,6 +5,7 @@
     $modulosEntrevistas = $modulos['entrevistas'] ?? true;
     $modulosEstudiantes = $modulos['estudiantes'] ?? true;
     $modulosAtrasos = $modulos['atrasos'] ?? true;
+    $modulosAsistencia = $modulos['asistencia'] ?? true;
     $modulosAdquisiciones = $modulos['adquisiciones'] ?? true;
     $modulosPrestamos = $modulos['prestamos'] ?? true;
     $isAdmin = $user ? $user->hasRole(['administrador', 'directivo', 'superadmin']) : false;
@@ -175,6 +176,18 @@
                             {{ __('Historial General') }}
                         </flux:sidebar.item>
                     @endif
+                </flux:sidebar.group>
+            @endif
+
+            @if (
+                (auth()->user()->hasRole(['superadmin', 'administrador', 'directivo', 'inspector']) ||
+                    auth()->user()->canAny(['ver-asistencia', 'justificar-asistencia', 'importar-asistencia'])) &&
+                    ($isAdmin || $modulosAsistencia))
+                <flux:sidebar.group :heading="__('Asistencia')" class="grid mt-4">
+                    <flux:sidebar.item icon="clipboard-document-list" :href="route('asistencia.index')"
+                        :current="request()->routeIs('asistencia.*')" wire:navigate>
+                        {{ __('Asistencia y Alertas') }}
+                    </flux:sidebar.item>
                 </flux:sidebar.group>
             @endif
 

@@ -176,6 +176,22 @@ class Estudiante extends Model
     }
 
     /**
+     * Get attendance records imported from Fullcollege for this student.
+     */
+    public function asistenciaRegistros(): HasMany
+    {
+        return $this->hasMany(AsistenciaRegistro::class);
+    }
+
+    /**
+     * Get attendance justifications registered for this student.
+     */
+    public function asistenciaJustificaciones(): HasMany
+    {
+        return $this->hasMany(AsistenciaJustificacion::class);
+    }
+
+    /**
      * Get the count of atrasos in the current month.
      */
     public function atrasosMesActualCount(): int

@@ -103,6 +103,11 @@ Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|ver-atraso
     Route::get('/atrasos/ticket/{atraso}', [AtrasoPrintController::class, 'ticket'])->name('atrasos.ticket');
 });
 
+// Asistencia y Alertas — Inspectoría, Directivos, Administradores y usuarios con permiso
+Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|administrador|directivo|inspector|ver-asistencia|justificar-asistencia|importar-asistencia'])->group(function () {
+    Route::livewire('/asistencia', 'pages::asistencia.index')->name('asistencia.index');
+});
+
 // Gestión de Funcionarios — requiere permiso gestionar-funcionarios o superadmin
 Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|gestionar-funcionarios'])->group(function () {
     Route::livewire('/funcionarios', 'pages::usuarios.funcionarios.index')->name('funcionarios.index');

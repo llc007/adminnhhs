@@ -34,6 +34,11 @@ new #[Title('Roles y Permisos')] class extends Component
             'ver-atrasos' => 'Ver y consultar reportes e historial de atrasos (reportes futuros)',
             'ver-mis-atrasos' => 'Ver atrasos propios (para estudiantes en el futuro)',
         ],
+        'Asistencia' => [
+            'ver-asistencia' => 'Ver módulo de asistencia y alertas por baja asistencia',
+            'justificar-asistencia' => 'Registrar y eliminar justificaciones de inasistencia',
+            'importar-asistencia' => 'Importar reportes de asistencia desde Fullcollege y gestionar días no lectivos',
+        ],
         'Estudiantes' => [
             'ver-estudiantes' => 'Ver lista e información de estudiantes',
             'editar-estudiantes' => 'Editar fichas de estudiantes',

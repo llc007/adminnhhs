@@ -36,6 +36,8 @@ new #[Title('Módulos Publicados')] class extends Component {
         // Default values if keys don't exist yet
         $this->modulos['modo_mantenimiento'] = filter_var($this->modulos['modo_mantenimiento'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $this->modulos['mensaje_mantenimiento'] = $this->modulos['mensaje_mantenimiento'] ?? 'El sistema se encuentra en mantenimiento programado. Volveremos en breve.';
+        $this->modulos['firma_docentes_habilitada'] = filter_var($this->modulos['firma_docentes_habilitada'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $this->modulos['firma_docentes_hasta'] = $this->modulos['firma_docentes_hasta'] ?? '';
     }
 
     /**
@@ -60,6 +62,8 @@ new #[Title('Módulos Publicados')] class extends Component {
 
         $isMaintenanceMode = filter_var($this->modulos['modo_mantenimiento'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
+        $firmaHasta = trim((string) ($this->modulos['firma_docentes_hasta'] ?? ''));
+
         // Keep boolean types explicitly when saving while preserving other settings (e.g., survey config)
         $school->modulos_publicados = array_merge($school->modulos_publicados, [
             'entrevistas' => filter_var($this->modulos['entrevistas'] ?? true, FILTER_VALIDATE_BOOLEAN),
@@ -69,6 +73,8 @@ new #[Title('Módulos Publicados')] class extends Component {
             'envio_correos' => filter_var($this->modulos['envio_correos'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'modo_mantenimiento' => $isMaintenanceMode,
             'mensaje_mantenimiento' => trim($this->modulos['mensaje_mantenimiento'] ?? 'El sistema se encuentra en mantenimiento programado. Volveremos en breve.'),
+            'firma_docentes_habilitada' => filter_var($this->modulos['firma_docentes_habilitada'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'firma_docentes_hasta' => $firmaHasta !== '' ? $firmaHasta : null,
         ]);
         $school->save();
 
@@ -206,6 +212,29 @@ new #[Title('Módulos Publicados')] class extends Component {
                             <flux:description>{{ __('Habilita o deshabilita el envío de notificaciones automáticas por correo para este colegio.') }}</flux:description>
                         </div>
                     </flux:field>
+
+                    <flux:separator variant="subtle" />
+
+                    <div class="space-y-4">
+                        <flux:field variant="inline">
+                            <flux:switch wire:model.live="modulos.firma_docentes_habilitada" />
+                            <div>
+                                <flux:label class="font-bold">{{ __('Firma Electrónica de Docentes (Temporal)') }}</flux:label>
+                                <flux:description>{{ __('Habilita el acceso "Mi Firma" en la barra lateral para que los docentes registren o actualicen su firma dibujada.') }}</flux:description>
+                            </div>
+                        </flux:field>
+
+                        @if ($modulos['firma_docentes_habilitada'] ?? false)
+                            <div class="pl-12 max-w-xs">
+                                <flux:input
+                                    type="date"
+                                    wire:model="modulos.firma_docentes_hasta"
+                                    :label="__('Visible hasta (opcional)')"
+                                    description="Si se indica una fecha, se desactivará automáticamente al terminar ese día."
+                                />
+                            </div>
+                        @endif
+                    </div>
                 </div>
 
                 <div class="flex justify-end gap-2 border-t border-zinc-100 dark:border-zinc-800 pt-6">

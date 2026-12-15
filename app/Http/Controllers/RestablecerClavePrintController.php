@@ -14,7 +14,7 @@ class RestablecerClavePrintController extends Controller
     public function imprimir(Request $request)
     {
         $user = auth()->user();
-        if (! $user->hasRole('superadmin') && ! $user->can('ver-estudiantes') && ! $user->can('gestionar-funcionarios')) {
+        if (! $user->hasRole('superadmin') && ! $user->can('restablecer-contrasenas')) {
             abort(403, 'No tienes permiso para imprimir comprobantes de credenciales.');
         }
 

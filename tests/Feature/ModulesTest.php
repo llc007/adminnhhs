@@ -87,6 +87,10 @@ test('modules configuration can be updated by superadmin', function () {
         'encuesta_habilitada' => true,
         'encuesta_pin_estudiante' => '1234',
         'encuesta_pin_apoderado' => '5678',
+        'encuesta_directivos_habilitada' => true,
+        'encuesta_pin_directivos' => '9012',
+        'firma_docentes_habilitada' => false,
+        'firma_docentes_hasta' => null,
     ]);
 });
 

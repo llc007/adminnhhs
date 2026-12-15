@@ -6,6 +6,9 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 uses(RefreshDatabase::class);
 
@@ -19,10 +22,21 @@ function crearContextoEscuela(): int
     ]);
 }
 
-function crearUsuarioConRol(int $schoolId, string $rol): User
+function crearUsuarioConRol(int $schoolId, string $rol, array $permisos = ['ver-tableros', 'crear-tableros']): User
 {
     $user = User::factory()->create(['current_school_id' => $schoolId]);
     $user->syncRolesForSchool($schoolId, [$rol]);
+
+    if ($rol !== 'estudiante' && ! empty($permisos)) {
+        app(PermissionRegistrar::class)->setPermissionsTeamId($schoolId);
+        $role = Role::where('team_id', $schoolId)->where('name', $rol)->first();
+        if ($role) {
+            foreach ($permisos as $permName) {
+                $role->givePermissionTo(Permission::findOrCreate($permName, 'web'));
+            }
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+    }
 
     return $user;
 }
@@ -207,4 +221,38 @@ test('se puede asignar y cambiar el color de una tarjeta usando la paleta permit
 
     $card->refresh();
     expect($card->color)->toBe('amber');
+});
+
+test('el acceso al modulo de tableros respeta los permisos ver-tableros y crear-tableros', function () {
+    $schoolId = crearContextoEscuela();
+
+    $sinPermiso = crearUsuarioConRol($schoolId, 'docente', []);
+    $soloVer = crearUsuarioConRol($schoolId, 'inspector', ['ver-tableros']);
+    $superadmin = crearUsuarioConRol($schoolId, 'superadmin', []);
+
+    // Sin permiso ver-tableros -> 403
+    $this->actingAs($sinPermiso)
+        ->get(route('tableros.index'))
+        ->assertForbidden();
+
+    // Con ver-tableros puede ver el índice, pero no crear tableros
+    $this->actingAs($soloVer)
+        ->get(route('tableros.index'))
+        ->assertOk()
+        ->assertDontSee('wire:click="abrirModalCrear"', false);
+
+    $this->actingAs($soloVer);
+    Livewire::test('pages::tableros.index')
+        ->call('abrirModalCrear')
+        ->assertForbidden();
+
+    // Superadmin siempre puede acceder y los permisos aparecen en Roles y Permisos
+    $this->actingAs($superadmin)
+        ->get(route('tableros.index'))
+        ->assertOk()
+        ->assertSee('Nuevo Tablero');
+
+    Livewire::test('pages::admin.roles_permissions')
+        ->assertSee('ver-tableros')
+        ->assertSee('crear-tableros');
 });

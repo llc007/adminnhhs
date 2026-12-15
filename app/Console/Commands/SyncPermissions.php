@@ -63,10 +63,14 @@ class SyncPermissions extends Command
             'ver-prestamos-propios',
             'ver-prestamos-general',
             'gestionar-prestamos',
+            // Tableros
+            'ver-tableros',
+            'crear-tableros',
             // Administración
             'gestionar-modulos',
             'gestionar-funcionarios',
             'gestionar-roles-permisos',
+            'restablecer-contrasenas',
         ];
 
         $this->info('2. Ensuring permissions exist in DB...');
@@ -103,6 +107,8 @@ class SyncPermissions extends Command
                 'importar-estudiantes',
                 'ver-prestamos-propios',
                 'ver-prestamos-general',
+                'ver-tableros',
+                'crear-tableros',
                 'gestionar-funcionarios',
             ],
             'docente' => [
@@ -139,6 +145,8 @@ class SyncPermissions extends Command
                 'ver-prestamos-propios',
                 'ver-prestamos-general',
                 'gestionar-prestamos',
+                'ver-tableros',
+                'crear-tableros',
             ],
             'solicitante_adquisiciones' => [
                 'crear-requerimientos',

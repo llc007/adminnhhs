@@ -294,11 +294,13 @@ new #[Title('Tableros')] class extends Component
             </flux:subheading>
         </div>
 
-        <div class="flex items-center gap-2">
-            <flux:button variant="primary" icon="plus" wire:click="abrirModalCrear">
-                Nuevo Tablero
-            </flux:button>
-        </div>
+        @can('create', \App\Models\KanbanBoard::class)
+            <div class="flex items-center gap-2">
+                <flux:button variant="primary" icon="plus" wire:click="abrirModalCrear">
+                    Nuevo Tablero
+                </flux:button>
+            </div>
+        @endcan
     </div>
 
     <!-- Barra de búsqueda y filtro por área -->
@@ -352,9 +354,11 @@ new #[Title('Tableros')] class extends Component
                         Limpiar filtros
                     </flux:button>
                 @endif
-                <flux:button variant="primary" icon="plus" wire:click="abrirModalCrear">
-                    Crear Tablero
-                </flux:button>
+                @can('create', \App\Models\KanbanBoard::class)
+                    <flux:button variant="primary" icon="plus" wire:click="abrirModalCrear">
+                        Crear Tablero
+                    </flux:button>
+                @endcan
             </div>
         </div>
     @else

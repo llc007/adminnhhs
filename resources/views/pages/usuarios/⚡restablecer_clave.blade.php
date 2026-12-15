@@ -30,7 +30,7 @@ new class extends Component {
 
     public function mount(): void
     {
-        if (! auth()->user()->can('ver-estudiantes') && ! auth()->user()->can('gestionar-funcionarios') && ! auth()->user()->hasRole('superadmin')) {
+        if (! auth()->user()->can('restablecer-contrasenas') && ! auth()->user()->hasRole('superadmin')) {
             abort(403, 'No tienes permiso para acceder a esta página.');
         }
     }

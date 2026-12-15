@@ -14,13 +14,14 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['nombres', 'apellido_pat', 'apellido_mat', 'email', 'password', 'google_id', 'avatar', 'current_school_id', 'rut_numero', 'rut_dv', 'fecha_nacimiento', 'telefono', 'direccion'])]
+#[Fillable(['nombres', 'apellido_pat', 'apellido_mat', 'email', 'password', 'google_id', 'avatar', 'firma_path', 'firma_actualizada_at', 'current_school_id', 'rut_numero', 'rut_dv', 'fecha_nacimiento', 'telefono', 'direccion'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -59,6 +60,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'ultimo_ingreso_at' => 'datetime',
+            'firma_actualizada_at' => 'datetime',
         ];
     }
 
@@ -102,6 +104,24 @@ class User extends Authenticatable
         $numero = number_format((int) $this->rut_numero, 0, ',', '.');
 
         return $numero.'-'.($this->rut_dv ?? '');
+    }
+
+    /**
+     * Check if the user has a stored electronic signature PNG.
+     */
+    public function tieneFirma(): bool
+    {
+        return filled($this->firma_path) && Storage::disk('local')->exists($this->firma_path);
+    }
+
+    /**
+     * Generate a clean download filename for the user's electronic signature PNG.
+     */
+    public function firmaFilename(): string
+    {
+        $slug = Str::slug($this->nombreCompleto() ?: 'docente_'.$this->id, '_');
+
+        return "{$slug}_firma.png";
     }
 
     /**

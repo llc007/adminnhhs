@@ -8,6 +8,7 @@
     $modulosAsistencia = $modulos['asistencia'] ?? true;
     $modulosAdquisiciones = $modulos['adquisiciones'] ?? true;
     $modulosPrestamos = $modulos['prestamos'] ?? true;
+    $modulosFirmaDocentes = $school ? $school->firmaDocentesHabilitada() : false;
     $isAdmin = $user ? $user->hasRole(['administrador', 'directivo', 'superadmin']) : false;
 @endphp
 <!DOCTYPE html>
@@ -44,6 +45,14 @@
                     <flux:sidebar.item icon="academic-cap" :href="route('portal-apoderado')"
                         :current="request()->routeIs('portal-apoderado')" wire:navigate>
                         {{ __('Portal Apoderado') }}
+                    </flux:sidebar.item>
+                </flux:sidebar.group>
+            @endif
+            @if (auth()->user()->hasRole('docente') && $modulosFirmaDocentes)
+                <flux:sidebar.group class="grid mb-2" :heading="__('Mi Perfil Docente')">
+                    <flux:sidebar.item icon="pencil-square" :href="route('docentes.mi_firma')"
+                        :current="request()->routeIs('docentes.mi_firma')" wire:navigate>
+                        {{ __('Mi Firma') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
             @endif
@@ -114,7 +123,7 @@
 
             @if (
                 (auth()->user()->hasRole('superadmin') ||
-                    auth()->user()->canAny(['ver-estudiantes', 'gestionar-funcionarios'])) &&
+                    auth()->user()->canAny(['ver-estudiantes', 'gestionar-funcionarios', 'restablecer-contrasenas'])) &&
                     ($isAdmin || $modulosEstudiantes))
                 <flux:sidebar.group :heading="__('Gestión Académica')" class="grid mt-4">
                     @if (
@@ -143,7 +152,7 @@
                         </flux:sidebar.item>
                     @endif
 
-                    @if (auth()->user()->hasRole('superadmin') || auth()->user()->canAny(['ver-estudiantes', 'gestionar-funcionarios']))
+                    @if (auth()->user()->hasRole('superadmin') || auth()->user()->can('restablecer-contrasenas'))
                         <flux:sidebar.item icon="key" :href="route('usuarios.restablecer_clave')"
                             :current="request()->routeIs('usuarios.restablecer_clave')"
                             wire:navigate>
@@ -222,6 +231,11 @@
                         :href="route('estudiantes.sincronizar_correos')"
                         :current="request()->routeIs('estudiantes.sincronizar_correos')" wire:navigate>
                         {{ __('Sincronizar Correos') }}
+                    </flux:sidebar.item>
+                    <flux:sidebar.item icon="pencil-square"
+                        :href="route('admin.firmas_docentes')"
+                        :current="request()->routeIs('admin.firmas_docentes')" wire:navigate>
+                        {{ __('Firmas Docentes') }}
                     </flux:sidebar.item>
                     @if (auth()->user()->hasRole('superadmin'))
                         <flux:sidebar.item icon="adjustments-horizontal" :href="route('admin.modules')"
@@ -314,7 +328,7 @@
             @endif
 
 
-            @if (! auth()->user()->hasRole('estudiante'))
+            @if (auth()->user()->hasRole('superadmin') || auth()->user()->can('ver-tableros'))
                 <flux:sidebar.group :heading="__('Proyectos y Tareas')" class="grid mt-4">
                     <flux:sidebar.item icon="view-columns" :href="route('tableros.index')"
                         :current="request()->routeIs('tableros.*')" wire:navigate>

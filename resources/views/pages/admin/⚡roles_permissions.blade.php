@@ -54,10 +54,15 @@ new #[Title('Roles y Permisos')] class extends Component
             'ver-prestamos-general' => 'Ver préstamos generales e inventario',
             'gestionar-prestamos' => 'Registrar préstamos, devoluciones e inventario',
         ],
+        'Tableros' => [
+            'ver-tableros' => 'Ver módulo de Tableros Kanban y acceder a tableros asignados',
+            'crear-tableros' => 'Crear nuevos tableros Kanban',
+        ],
         'Administración' => [
             'gestionar-modulos' => 'Habilitar/deshabilitar módulos y correos',
             'gestionar-funcionarios' => 'Administrar funcionarios (añadir, editar, asignar roles)',
             'gestionar-roles-permisos' => 'Gestionar roles y permisos del colegio',
+            'restablecer-contrasenas' => 'Ver módulo Restablecer Contraseña e imprimir comprobantes de credenciales',
         ]
     ];
 
@@ -125,6 +130,22 @@ new #[Title('Roles y Permisos')] class extends Component
             ->find($this->selectedRoleId);
     }
 
+    public function toggleCategory(string $category): void
+    {
+        if (! isset($this->groupedPermissions[$category])) {
+            return;
+        }
+
+        $categoryPerms = array_keys($this->groupedPermissions[$category]);
+        $allSelected = empty(array_diff($categoryPerms, $this->permisosSeleccionados));
+
+        if ($allSelected) {
+            $this->permisosSeleccionados = array_values(array_diff($this->permisosSeleccionados, $categoryPerms));
+        } else {
+            $this->permisosSeleccionados = array_values(array_unique(array_merge($this->permisosSeleccionados, $categoryPerms)));
+        }
+    }
+
     public function guardar(): void
     {
         $schoolId = auth()->user()->current_school_id;
@@ -146,62 +167,96 @@ new #[Title('Roles y Permisos')] class extends Component
     }
 }; ?>
 
-<div class="max-w-7xl mx-auto w-full pb-12 space-y-8">
+<div class="max-w-7xl mx-auto w-full pb-8 space-y-5">
     <x-header
         :titulo="__('Roles y Permisos')"
         :subtitulo="__('Asigna y gestiona las facultades específicas de cada perfil de funcionario en el establecimiento.')"
         icono="shield-check"
     />
 
-    <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {{-- Columna Izquierda: Listado de Roles --}}
-        <div class="lg:col-span-1 space-y-4">
-            <flux:card class="p-4">
-                <flux:heading size="lg" class="mb-4">{{ __('Roles disponibles') }}</flux:heading>
-                <flux:navlist variant="links" class="space-y-1">
+        <div class="lg:col-span-3 lg:sticky lg:top-6">
+            <flux:card size="sm" class="p-3">
+                <div class="px-2 pb-2 mb-1.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                        {{ __('Roles disponibles') }}
+                    </span>
+                    <span class="text-[11px] text-zinc-400">{{ $this->roles->count() }}</span>
+                </div>
+                <div class="space-y-0.5">
                     @foreach ($this->roles as $role)
                         @php $isActive = $this->selectedRoleId === $role->id; @endphp
                         <button type="button" wire:click="selectRole({{ $role->id }})"
-                            class="w-full text-left flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors {{ $isActive ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-semibold' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-900' }}">
-                            <span class="capitalize">{{ $role->name }}</span>
-                            <flux:badge size="sm" color="{{ $isActive ? 'blue' : 'zinc' }}">
+                            class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer {{ $isActive ? 'bg-[#00376e]/10 dark:bg-blue-500/20 text-[#00376e] dark:text-blue-300 font-semibold' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/60 font-medium' }}">
+                            <span class="capitalize truncate">{{ str_replace('_', ' ', $role->name) }}</span>
+                            <span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums {{ $isActive ? 'bg-[#00376e] text-white dark:bg-blue-500 dark:text-zinc-950' : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400' }}">
                                 {{ $role->permissions->count() }}
-                            </flux:badge>
+                            </span>
                         </button>
                     @endforeach
-                </flux:navlist>
+                </div>
             </flux:card>
         </div>
 
         {{-- Columna Derecha: Matriz de Permisos --}}
-        <div class="lg:col-span-3">
+        <div class="lg:col-span-9">
             @if ($this->selectedRole)
-                <form wire:submit="guardar" class="space-y-6">
-                    <flux:card>
-                        <div class="flex items-center justify-between border-b pb-4 mb-6 dark:border-zinc-700">
-                            <div>
-                                <flux:heading size="lg" class="capitalize">{{ __('Permisos para: ') . $this->selectedRole->name }}</flux:heading>
-                                <flux:subheading size="sm">{{ __('Marca los permisos que deseas conceder a este perfil.') }}</flux:subheading>
+                @php
+                    $totalPermissions = collect($groupedPermissions)->flatten()->count();
+                @endphp
+                <form wire:submit="guardar">
+                    <flux:card size="sm" class="p-5">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-700 pb-3.5 mb-5">
+                            <div class="flex items-center gap-2.5">
+                                <flux:heading size="base" class="capitalize font-bold">
+                                    {{ str_replace('_', ' ', $this->selectedRole->name) }}
+                                </flux:heading>
+                                <flux:badge size="sm" color="blue">
+                                    {{ count($permisosSeleccionados) }} / {{ $totalPermissions }} {{ __('activos') }}
+                                </flux:badge>
                             </div>
-                            <flux:button type="submit" variant="primary" icon="check">{{ __('Guardar Permisos') }}</flux:button>
+                            <flux:button type="submit" size="sm" variant="primary" icon="check" class="cursor-pointer">
+                                {{ __('Guardar Permisos') }}
+                            </flux:button>
                         </div>
 
-                        <div class="space-y-8">
+                        <div class="space-y-5">
                             @foreach ($groupedPermissions as $category => $permissions)
-                                <div class="space-y-3">
-                                    <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-400 border-b border-zinc-100 dark:border-zinc-800/50 pb-1">
-                                        {{ $category }}
-                                    </h4>
+                                @php
+                                    $categoryKeys = array_keys($permissions);
+                                    $selectedInCategory = count(array_intersect($categoryKeys, $permisosSeleccionados));
+                                    $allCategorySelected = $selectedInCategory === count($categoryKeys);
+                                @endphp
+                                <div class="space-y-2">
+                                    <div class="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-1">
+                                        <div class="flex items-center gap-2">
+                                            <h4 class="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                                                {{ $category }}
+                                            </h4>
+                                            <span class="text-[10px] font-medium text-zinc-400 tabular-nums">
+                                                ({{ $selectedInCategory }}/{{ count($categoryKeys) }})
+                                            </span>
+                                        </div>
+                                        <button type="button" wire:click="toggleCategory('{{ $category }}')"
+                                            class="text-[11px] font-medium text-[#00376e] dark:text-blue-400 hover:underline cursor-pointer">
+                                            {{ $allCategorySelected ? __('Quitar todos') : __('Marcar todos') }}
+                                        </button>
+                                    </div>
 
-                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
                                         @foreach ($permissions as $name => $description)
-                                            <flux:field variant="inline" class="items-start">
-                                                <flux:checkbox wire:model="permisosSeleccionados" value="{{ $name }}" />
-                                                <div class="-mt-0.5">
-                                                    <flux:label class="font-medium cursor-pointer">{{ $name }}</flux:label>
-                                                    <flux:description class="text-xs">{{ $description }}</flux:description>
-                                                </div>
-                                            </flux:field>
+                                            <div class="px-2.5 py-2 rounded-lg border border-zinc-200/80 dark:border-zinc-700/70 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 has-[[data-checked]]:bg-blue-50/50 has-[[data-checked]]:border-blue-200 dark:has-[[data-checked]]:bg-blue-950/30 dark:has-[[data-checked]]:border-blue-800/60 transition-colors">
+                                                <flux:field variant="inline" class="!gap-x-2.5 !gap-y-0.5">
+                                                    <flux:checkbox wire:model="permisosSeleccionados" value="{{ $name }}" />
+                                                    <flux:label class="text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer leading-snug">
+                                                        {{ $name }}
+                                                    </flux:label>
+                                                    <flux:description class="text-[11px] text-zinc-500 dark:text-zinc-400 leading-tight">
+                                                        {{ $description }}
+                                                    </flux:description>
+                                                </flux:field>
+                                            </div>
                                         @endforeach
                                     </div>
                                 </div>
@@ -210,9 +265,9 @@ new #[Title('Roles y Permisos')] class extends Component
                     </flux:card>
                 </form>
             @else
-                <flux:card class="flex flex-col items-center justify-center py-12 text-center text-zinc-400">
-                    <flux:icon.shield-check class="size-12 mb-3 text-zinc-300" />
-                    <p>{{ __('Selecciona un rol en el panel de la izquierda para gestionar sus permisos.') }}</p>
+                <flux:card class="flex flex-col items-center justify-center py-10 text-center text-zinc-400">
+                    <flux:icon.shield-check class="size-10 mb-2 text-zinc-300" />
+                    <p class="text-sm">{{ __('Selecciona un rol en el panel de la izquierda para gestionar sus permisos.') }}</p>
                 </flux:card>
             @endif
         </div>

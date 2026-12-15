@@ -3,6 +3,7 @@
 use App\Http\Controllers\AsistenciaPrintController;
 use App\Http\Controllers\AtrasoPrintController;
 use App\Http\Controllers\BitacoraPrintController;
+use App\Http\Controllers\FirmaDocenteController;
 use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\MailWebhookController;
 use App\Http\Controllers\ReportesPrintController;
@@ -121,8 +122,22 @@ Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|administra
     Route::livewire('/docentes', 'pages::usuarios.docentes.index')->name('docentes.index');
 });
 
-// Restablecer Contraseña / Entrega de Credenciales — requiere ver-estudiantes, gestionar-funcionarios o superadmin
-Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|administrador|ver-estudiantes|gestionar-funcionarios'])->group(function () {
+// Firma Electrónica de Docentes (Temporal — controlada por School::firmaDocentesHabilitada)
+Route::middleware(['auth', 'verified', 'role:docente,administrador,superadmin'])->group(function () {
+    Route::livewire('/mi-firma', 'pages::docentes.mi_firma')->name('docentes.mi_firma');
+    Route::get('/mi-firma/imagen', [FirmaDocenteController::class, 'verPropia'])->name('docentes.mi_firma.ver');
+});
+
+// Administración y Descarga de Firmas Docentes — Administrador y Superadmin
+Route::middleware(['auth', 'verified', 'role:administrador,superadmin'])->group(function () {
+    Route::livewire('/admin/firmas-docentes', 'pages::admin.firmas_docentes')->name('admin.firmas_docentes');
+    Route::get('/admin/firmas-docentes/descargar-zip', [FirmaDocenteController::class, 'descargarZip'])->name('admin.firmas_docentes.descargar_zip');
+    Route::get('/admin/firmas-docentes/{user}/ver', [FirmaDocenteController::class, 'ver'])->name('admin.firmas_docentes.ver');
+    Route::get('/admin/firmas-docentes/{user}/descargar', [FirmaDocenteController::class, 'descargar'])->name('admin.firmas_docentes.descargar');
+});
+
+// Restablecer Contraseña / Entrega de Credenciales — requiere permiso restablecer-contrasenas o superadmin
+Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|restablecer-contrasenas'])->group(function () {
     Route::livewire('/usuarios/restablecer-clave', 'pages::usuarios.restablecer_clave')->name('usuarios.restablecer_clave');
     Route::get('/usuarios/restablecer-clave/imprimir', [RestablecerClavePrintController::class, 'imprimir'])->name('restablecer_clave.imprimir');
 });
@@ -170,8 +185,10 @@ Route::middleware(['auth', 'verified', 'role_or_permission:ti|administrador|supe
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('/ti/mis-prestamos', 'pages::ti.prestamos.mis_prestamos')->name('ti.prestamos.mis_prestamos');
+});
 
-    // Módulo de Tableros Kanban (Acceso por área/miembros controlado por Policy)
+// Módulo de Tableros Kanban (requiere permiso ver-tableros o superadmin; acceso a cada tablero controlado por Policy)
+Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|ver-tableros'])->group(function () {
     Route::livewire('/tableros', 'pages::tableros.index')->name('tableros.index');
     Route::livewire('/tableros/{board}', 'pages::tableros.show')->name('tableros.show');
 });

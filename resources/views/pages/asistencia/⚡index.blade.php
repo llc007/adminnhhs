@@ -11,6 +11,7 @@ use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Flux\DateRange;
 use Flux\Flux;
+use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -33,7 +34,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
 
     public string $sortDirection = 'asc'; // asc, desc
 
-    // Modal de importación CSV Fullcollege (soporta uno o varios archivos)
+    // Modal de importación Excel/CSV Fullcollege (soporta uno o varios archivos)
     public bool $modalImportar = false;
 
     /** @var array<int, mixed> */
@@ -89,6 +90,12 @@ new #[Title('Asistencia y Alertas')] class extends Component
         return $this->cursoSeleccionado !== '' || trim($this->search) !== '';
     }
 
+    #[Computed]
+    public function esCursoEspecifico(): bool
+    {
+        return $this->cursoSeleccionado !== '' && $this->cursoSeleccionado !== 'todos' && ctype_digit($this->cursoSeleccionado);
+    }
+
     public function puedeVer(): bool
     {
         $user = auth()->user();
@@ -141,26 +148,223 @@ new #[Title('Asistencia y Alertas')] class extends Component
     }
 
     /**
-     * Filas anuales acumuladas (usadas por las tarjetas KPI anuales y por la tabla cuando se selecciona "Todo el año").
+     * Resumen KPI anual ultra-liviano (sin hidratar modelos Eloquent ni relaciones).
+     *
+     * @return array{total: int, critica: int, advertencia: int, normal: int, ultima_importacion: ?Carbon}
+     */
+    #[Computed]
+    public function resumenAlertas(): array
+    {
+        if (! $this->school || ! $this->academicYear) {
+            return [
+                'total' => 0,
+                'critica' => 0,
+                'advertencia' => 0,
+                'normal' => 0,
+                'ultima_importacion' => null,
+            ];
+        }
+
+        $schoolId = $this->school->id;
+        $yearId = $this->academicYear->id;
+
+        $ultimaRaw = DB::table('asistencia_registros')
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $yearId)
+            ->max('ultima_importacion_at');
+
+        $ultimaImportacion = $ultimaRaw ? Carbon::parse($ultimaRaw) : null;
+
+        $query = DB::table('asistencia_registros as ar')
+            ->join('estudiantes as e', 'e.id', '=', 'ar.estudiante_id')
+            ->where('ar.school_id', $schoolId)
+            ->where('ar.academic_year_id', $yearId);
+
+        if ($this->esCursoEspecifico) {
+            $query->where('e.curso_id', (int) $this->cursoSeleccionado);
+        }
+
+        $registros = $query->get([
+            'ar.estudiante_id',
+            'ar.trabajados',
+            'ar.inasistencias_reales',
+            'ar.porcentaje_fc',
+        ]);
+
+        if ($registros->isEmpty()) {
+            return [
+                'total' => 0,
+                'critica' => 0,
+                'advertencia' => 0,
+                'normal' => 0,
+                'ultima_importacion' => $ultimaImportacion,
+            ];
+        }
+
+        $justificados = DB::table('asistencia_justificaciones')
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $yearId)
+            ->selectRaw('estudiante_id, SUM(dias_habiles) as total_justificados')
+            ->groupBy('estudiante_id')
+            ->pluck('total_justificados', 'estudiante_id');
+
+        $critica = 0;
+        $advertencia = 0;
+        $normal = 0;
+
+        foreach ($registros as $reg) {
+            $trabajados = (int) $reg->trabajados;
+            $inasistenciasReales = (int) $reg->inasistencias_reales;
+            $diasJustificados = (int) ($justificados->get($reg->estudiante_id) ?? 0);
+            $porcentajeFc = $reg->porcentaje_fc !== null ? (float) $reg->porcentaje_fc : null;
+
+            if ($trabajados <= 0) {
+                $porcentaje = 0.0;
+            } elseif ($inasistenciasReales === 0 && $porcentajeFc === 0.0 && $diasJustificados === 0) {
+                $porcentaje = 0.0;
+            } else {
+                $inasistenciaFinal = max(0, $inasistenciasReales - max(0, $diasJustificados));
+                $asistidos = max(0, $trabajados - $inasistenciaFinal);
+                $porcentaje = round(min(100.0, ($asistidos / $trabajados) * 100), 1);
+            }
+
+            if ($porcentaje < 85.0) {
+                $critica++;
+            } elseif ($porcentaje < 90.0) {
+                $advertencia++;
+            } else {
+                $normal++;
+            }
+        }
+
+        return [
+            'total' => $registros->count(),
+            'critica' => $critica,
+            'advertencia' => $advertencia,
+            'normal' => $normal,
+            'ultima_importacion' => $ultimaImportacion,
+        ];
+    }
+
+    /**
+     * Carga solo los registros necesarios para la tabla (filtrando curso en SQL y evitando consultas si no hay curso seleccionado).
      *
      * @return \Illuminate\Support\Collection<int, array<string, mixed>>
      */
     #[Computed]
-    public function filasAnuales()
+    public function filasBase()
     {
-        if (! $this->school || ! $this->academicYear) {
+        if (! $this->school || ! $this->academicYear || ! $this->debeMostrarTabla) {
             return collect();
         }
 
-        $registros = AsistenciaRegistro::withoutGlobalScopes()
-            ->where('school_id', $this->school->id)
-            ->where('academic_year_id', $this->academicYear->id)
-            ->with(['estudiante.user', 'estudiante.curso'])
-            ->get();
+        $schoolId = $this->school->id;
+        $yearId = $this->academicYear->id;
+
+        $registrosQuery = AsistenciaRegistro::withoutGlobalScopes()
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $yearId)
+            ->with(['estudiante.user', 'estudiante.curso']);
+
+        if ($this->esCursoEspecifico) {
+            $cursoId = (int) $this->cursoSeleccionado;
+            $registrosQuery->whereHas('estudiante', fn ($q) => $q->where('curso_id', $cursoId));
+        }
+
+        $registros = $registrosQuery->get();
+
+        if ($registros->isEmpty()) {
+            return collect();
+        }
+
+        $estudianteIds = $registros->pluck('estudiante_id')->all();
+        $mes = $this->mesSeleccionado !== '' ? (int) $this->mesSeleccionado : null;
+
+        if ($mes !== null && $mes >= 1 && $mes <= 12) {
+            $calculadora = app(CalculadoraDiasHabilesService::class);
+            $anioAcademicoNumero = $this->resolverAnioNumerico();
+
+            $inicioMes = Carbon::create($anioAcademicoNumero, $mes, 1, 0, 0, 0, 'UTC')->startOfDay();
+            $finMes = $inicioMes->copy()->endOfMonth()->startOfDay();
+            $diasHabilesMes = $calculadora->contarDiasHabiles(
+                $inicioMes,
+                $finMes,
+                $schoolId,
+                $yearId
+            );
+
+            $justificacionesMes = AsistenciaJustificacion::withoutGlobalScopes()
+                ->where('school_id', $schoolId)
+                ->where('academic_year_id', $yearId)
+                ->whereIn('estudiante_id', $estudianteIds)
+                ->whereDate('fecha_inicio', '<=', $finMes->toDateString())
+                ->whereDate('fecha_fin', '>=', $inicioMes->toDateString())
+                ->get()
+                ->groupBy('estudiante_id');
+
+            return $registros
+                ->filter(fn (AsistenciaRegistro $reg): bool => $reg->estudiante !== null)
+                ->map(function (AsistenciaRegistro $reg) use ($mes, $diasHabilesMes, $justificacionesMes, $calculadora, $anioAcademicoNumero, $schoolId, $yearId): array {
+                    $estudiante = $reg->estudiante;
+                    $listaJust = $justificacionesMes->get($estudiante->id, collect());
+                    $diasJustificados = 0;
+                    $cantidadJustificaciones = 0;
+
+                    foreach ($listaJust as $just) {
+                        $diasEnMes = $calculadora->contarDiasHabilesEnMes(
+                            $just->fecha_inicio,
+                            $just->fecha_fin,
+                            $anioAcademicoNumero,
+                            $mes,
+                            $schoolId,
+                            $yearId
+                        );
+
+                        if ($diasEnMes > 0) {
+                            $diasJustificados += $diasEnMes;
+                            $cantidadJustificaciones++;
+                        }
+                    }
+
+                    $inasistenciasReales = $reg->inasistenciasDelMes($mes);
+                    $porcentajeReal = $diasHabilesMes > 0
+                        ? round(min(100.0, (max(0, $diasHabilesMes - $inasistenciasReales) / $diasHabilesMes) * 100), 1)
+                        : 0.0;
+                    $inasistenciaFinal = max(0, $inasistenciasReales - $diasJustificados);
+                    $porcentajeFinal = $diasHabilesMes > 0
+                        ? round(min(100.0, (max(0, $diasHabilesMes - $inasistenciaFinal) / $diasHabilesMes) * 100), 1)
+                        : 0.0;
+
+                    $nivelAlerta = $porcentajeFinal < 85.0
+                        ? 'critica'
+                        : ($porcentajeFinal < 90.0 ? 'advertencia' : 'normal');
+
+                    return [
+                        'registro_id' => $reg->id,
+                        'estudiante_id' => $estudiante->id,
+                        'nro_lista' => $reg->nro_lista,
+                        'nombre' => $estudiante->nombreCompleto(),
+                        'rut' => $estudiante->rutCompleto() ?? 'Sin RUT',
+                        'rut_busqueda' => strtoupper(preg_replace('/[.\-\s]/', '', $estudiante->rutCompleto() ?? '')),
+                        'curso_id' => $estudiante->curso_id,
+                        'curso_nombre' => $estudiante->curso?->nombreCompleto() ?? 'Sin curso',
+                        'trabajados' => $diasHabilesMes,
+                        'inasistencias_reales' => $inasistenciasReales,
+                        'porcentaje_real' => $porcentajeReal,
+                        'dias_justificados' => $diasJustificados,
+                        'cantidad_justificaciones' => $cantidadJustificaciones,
+                        'inasistencia_final' => $inasistenciaFinal,
+                        'porcentaje' => $porcentajeFinal,
+                        'nivel_alerta' => $nivelAlerta,
+                        'ultima_importacion_at' => $reg->ultima_importacion_at,
+                    ];
+                });
+        }
 
         $justificadosPorEstudiante = AsistenciaJustificacion::withoutGlobalScopes()
-            ->where('school_id', $this->school->id)
-            ->where('academic_year_id', $this->academicYear->id)
+            ->where('school_id', $schoolId)
+            ->where('academic_year_id', $yearId)
+            ->whereIn('estudiante_id', $estudianteIds)
             ->selectRaw('estudiante_id, SUM(dias_habiles) as total_justificados, COUNT(*) as cantidad_justificaciones')
             ->groupBy('estudiante_id')
             ->get()
@@ -174,6 +378,9 @@ new #[Title('Asistencia y Alertas')] class extends Component
                 $diasJustificados = (int) ($infoJust?->total_justificados ?? 0);
                 $cantidadJustificaciones = (int) ($infoJust?->cantidad_justificaciones ?? 0);
 
+                $porcentajeReal = $reg->porcentaje_fc !== null
+                    ? round((float) $reg->porcentaje_fc, 1)
+                    : $reg->porcentajeFinal(0);
                 $inasistenciaFinal = $reg->inasistenciaFinal($diasJustificados);
                 $porcentajeFinal = $reg->porcentajeFinal($diasJustificados);
                 $nivelAlerta = $reg->nivelAlerta($diasJustificados);
@@ -189,105 +396,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
                     'curso_nombre' => $estudiante->curso?->nombreCompleto() ?? 'Sin curso',
                     'trabajados' => $reg->trabajados,
                     'inasistencias_reales' => $reg->inasistencias_reales,
-                    'dias_justificados' => $diasJustificados,
-                    'cantidad_justificaciones' => $cantidadJustificaciones,
-                    'inasistencia_final' => $inasistenciaFinal,
-                    'porcentaje' => $porcentajeFinal,
-                    'nivel_alerta' => $nivelAlerta,
-                    'ultima_importacion_at' => $reg->ultima_importacion_at,
-                ];
-            });
-    }
-
-    /**
-     * Calcula todas las filas de asistencia del colegio/año activo con sus métricas finales
-     * (anual o filtradas por el mes seleccionado).
-     *
-     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
-     */
-    #[Computed]
-    public function filasBase()
-    {
-        if (! $this->school || ! $this->academicYear) {
-            return collect();
-        }
-
-        $mes = $this->mesSeleccionado !== '' ? (int) $this->mesSeleccionado : null;
-        if ($mes === null || $mes < 1 || $mes > 12) {
-            return $this->filasAnuales;
-        }
-
-        $registros = AsistenciaRegistro::withoutGlobalScopes()
-            ->where('school_id', $this->school->id)
-            ->where('academic_year_id', $this->academicYear->id)
-            ->with(['estudiante.user', 'estudiante.curso'])
-            ->get();
-
-        $calculadora = app(CalculadoraDiasHabilesService::class);
-        $anioAcademicoNumero = $this->resolverAnioNumerico();
-
-        $inicioMes = Carbon::create($anioAcademicoNumero, $mes, 1)->startOfDay();
-        $finMes = $inicioMes->copy()->endOfMonth()->startOfDay();
-        $diasHabilesMes = $calculadora->contarDiasHabiles(
-            $inicioMes,
-            $finMes,
-            $this->school->id,
-            $this->academicYear->id
-        );
-
-        $justificacionesMes = AsistenciaJustificacion::withoutGlobalScopes()
-            ->where('school_id', $this->school->id)
-            ->where('academic_year_id', $this->academicYear->id)
-            ->whereDate('fecha_inicio', '<=', $finMes->toDateString())
-            ->whereDate('fecha_fin', '>=', $inicioMes->toDateString())
-            ->get()
-            ->groupBy('estudiante_id');
-
-        return $registros
-            ->filter(fn (AsistenciaRegistro $reg): bool => $reg->estudiante !== null)
-            ->map(function (AsistenciaRegistro $reg) use ($mes, $diasHabilesMes, $justificacionesMes, $calculadora, $anioAcademicoNumero): array {
-                $estudiante = $reg->estudiante;
-                $listaJust = $justificacionesMes->get($estudiante->id, collect());
-                $diasJustificados = 0;
-                $cantidadJustificaciones = 0;
-
-                foreach ($listaJust as $just) {
-                    $diasEnMes = $calculadora->contarDiasHabilesEnMes(
-                        $just->fecha_inicio,
-                        $just->fecha_fin,
-                        $anioAcademicoNumero,
-                        $mes,
-                        $this->school->id,
-                        $this->academicYear->id
-                    );
-
-                    if ($diasEnMes > 0) {
-                        $diasJustificados += $diasEnMes;
-                        $cantidadJustificaciones++;
-                    }
-                }
-
-                $inasistenciasReales = $reg->inasistenciasDelMes($mes);
-                $inasistenciaFinal = max(0, $inasistenciasReales - $diasJustificados);
-                $porcentajeFinal = $diasHabilesMes > 0
-                    ? round(min(100.0, (max(0, $diasHabilesMes - $inasistenciaFinal) / $diasHabilesMes) * 100), 1)
-                    : 0.0;
-
-                $nivelAlerta = $porcentajeFinal < 85.0
-                    ? 'critica'
-                    : ($porcentajeFinal < 90.0 ? 'advertencia' : 'normal');
-
-                return [
-                    'registro_id' => $reg->id,
-                    'estudiante_id' => $estudiante->id,
-                    'nro_lista' => $reg->nro_lista,
-                    'nombre' => $estudiante->nombreCompleto(),
-                    'rut' => $estudiante->rutCompleto() ?? 'Sin RUT',
-                    'rut_busqueda' => strtoupper(preg_replace('/[.\-\s]/', '', $estudiante->rutCompleto() ?? '')),
-                    'curso_id' => $estudiante->curso_id,
-                    'curso_nombre' => $estudiante->curso?->nombreCompleto() ?? 'Sin curso',
-                    'trabajados' => $diasHabilesMes,
-                    'inasistencias_reales' => $inasistenciasReales,
+                    'porcentaje_real' => $porcentajeReal,
                     'dias_justificados' => $diasJustificados,
                     'cantidad_justificaciones' => $cantidadJustificaciones,
                     'inasistencia_final' => $inasistenciaFinal,
@@ -334,25 +443,6 @@ new #[Title('Asistencia y Alertas')] class extends Component
     }
 
     #[Computed]
-    public function resumenAlertas(): array
-    {
-        $filas = $this->filasAnuales;
-        $ultimaImportacion = $filas->max('ultima_importacion_at');
-
-        if ($this->cursoSeleccionado !== '' && $this->cursoSeleccionado !== 'todos') {
-            $filas = $filas->where('curso_id', (int) $this->cursoSeleccionado);
-        }
-
-        return [
-            'total' => $filas->count(),
-            'critica' => $filas->where('nivel_alerta', 'critica')->count(),
-            'advertencia' => $filas->where('nivel_alerta', 'advertencia')->count(),
-            'normal' => $filas->where('nivel_alerta', 'normal')->count(),
-            'ultima_importacion' => $ultimaImportacion,
-        ];
-    }
-
-    #[Computed]
     public function filasFiltradas()
     {
         if (! $this->debeMostrarTabla) {
@@ -360,10 +450,6 @@ new #[Title('Asistencia y Alertas')] class extends Component
         }
 
         $filas = $this->filasBase;
-
-        if ($this->cursoSeleccionado !== '' && $this->cursoSeleccionado !== 'todos') {
-            $filas = $filas->where('curso_id', (int) $this->cursoSeleccionado);
-        }
 
         if ($this->filtroAlerta !== 'todos') {
             $filas = $filas->where('nivel_alerta', $this->filtroAlerta);
@@ -396,9 +482,22 @@ new #[Title('Asistencia y Alertas')] class extends Component
     }
 
     #[Computed]
+    public function urlImprimir(): string
+    {
+        return route('asistencia.imprimir', array_filter([
+            'curso' => $this->cursoSeleccionado !== '' ? $this->cursoSeleccionado : 'todos',
+            'mes' => $this->mesSeleccionado,
+            'alerta' => $this->filtroAlerta !== 'todos' ? $this->filtroAlerta : null,
+            'search' => trim($this->search) !== '' ? trim($this->search) : null,
+            'sortBy' => $this->sortBy,
+            'sortDirection' => $this->sortDirection,
+        ], fn ($v): bool => $v !== null && $v !== ''));
+    }
+
+    #[Computed]
     public function estudianteJustificar(): ?Estudiante
     {
-        if (! $this->estudianteJustificarId) {
+        if (! $this->modalJustificar || ! $this->estudianteJustificarId) {
             return null;
         }
 
@@ -408,7 +507,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
     #[Computed]
     public function justificacionesEstudiante()
     {
-        if (! $this->estudianteJustificarId || ! $this->school || ! $this->academicYear) {
+        if (! $this->modalJustificar || ! $this->estudianteJustificarId || ! $this->school || ! $this->academicYear) {
             return collect();
         }
 
@@ -442,9 +541,22 @@ new #[Title('Asistencia y Alertas')] class extends Component
     }
 
     #[Computed]
-    public function diasNoLectivos()
+    public function diasNoLectivosCount(): int
     {
         if (! $this->school || ! $this->academicYear) {
+            return 0;
+        }
+
+        return DiaNoLectivo::withoutGlobalScopes()
+            ->where('school_id', $this->school->id)
+            ->where('academic_year_id', $this->academicYear->id)
+            ->count();
+    }
+
+    #[Computed]
+    public function diasNoLectivos()
+    {
+        if (! $this->modalNoLectivos || ! $this->school || ! $this->academicYear) {
             return collect();
         }
 
@@ -510,7 +622,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
         $this->resumenImportacion = $resumen;
         $this->archivosImportacion = [];
 
-        unset($this->filasAnuales, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
+        unset($this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
 
         if (! empty($resumen['errores'])) {
             Flux::toast('La importación finalizó con advertencias.', variant: 'warning');
@@ -607,7 +719,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
         $this->rangoJustificacion = null;
         $this->observaciones = '';
 
-        unset($this->justificacionesEstudiante, $this->filasAnuales, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
+        unset($this->justificacionesEstudiante, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
 
         Flux::toast("Justificación registrada ({$diasHabiles} días hábiles).", variant: 'success');
     }
@@ -623,7 +735,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
             ->where('id', $justificacionId)
             ->delete();
 
-        unset($this->justificacionesEstudiante, $this->filasAnuales, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
+        unset($this->justificacionesEstudiante, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
 
         Flux::toast('Justificación eliminada.', variant: 'success');
     }
@@ -708,7 +820,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
         $this->rangoNoLectivo = null;
         $this->nuevaDescripcionNoLectiva = '';
 
-        unset($this->diasNoLectivos, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
+        unset($this->diasNoLectivos, $this->diasNoLectivosCount, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
 
         $mensaje = $agregados === 1
             ? '1 día no lectivo guardado y justificaciones recalculadas.'
@@ -733,104 +845,121 @@ new #[Title('Asistencia y Alertas')] class extends Component
             $this->academicYear->id
         );
 
-        unset($this->diasNoLectivos, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
+        unset($this->diasNoLectivos, $this->diasNoLectivosCount, $this->filasBase, $this->filasFiltradas, $this->resumenAlertas);
 
         Flux::toast('Día no lectivo eliminado y justificaciones recalculadas.', variant: 'success');
     }
 };
 ?>
 
-<div class="space-y-6">
-    {{-- Encabezado --}}
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <div class="flex flex-wrap items-center gap-3">
-                <flux:heading size="xl">Asistencia y Alertas</flux:heading>
-                @if ($this->resumenAlertas['ultima_importacion'])
-                    <flux:badge color="zinc" icon="clock" size="sm">
-                        Última actualización: {{ $this->resumenAlertas['ultima_importacion']->timezone('America/Santiago')->format('d/m/Y H:i') }}
-                    </flux:badge>
-                @else
-                    <flux:badge color="zinc" icon="clock" size="sm">
-                        Sin actualizaciones aún
-                    </flux:badge>
-                @endif
-            </div>
-            <flux:subheading class="mt-1">
-                Seguimiento de asistencia anual desde Fullcollege, justificaciones de Inspectoría y alertas por baja asistencia.
-            </flux:subheading>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-            @if ($this->puedeImportar())
-                <flux:button variant="subtle" icon="calendar-days" wire:click="abrirModalNoLectivos">
-                    Días No Lectivos ({{ $this->diasNoLectivos->count() }})
-                </flux:button>
-                <flux:button variant="primary" icon="arrow-up-tray" wire:click="abrirModalImportar">
-                    Importar Fullcollege
-                </flux:button>
-            @endif
-        </div>
-    </div>
+<div class="space-y-4">
+    {{-- Header Estándar de la Plataforma --}}
+    <x-header
+        titulo="Asistencia y Alertas"
+        subtitulo="Seguimiento de asistencia desde Fullcollege, justificaciones de Inspectoría y alertas por baja asistencia."
+        icono="clipboard-document-list"
+    >
+        @if ($this->resumenAlertas['ultima_importacion'])
+            <flux:badge color="zinc" icon="clock" size="sm">
+                Última actualización: {{ $this->resumenAlertas['ultima_importacion']->timezone('America/Santiago')->format('d/m/Y H:i') }}
+            </flux:badge>
+        @else
+            <flux:badge color="zinc" icon="clock" size="sm">
+                Sin actualizaciones aún
+            </flux:badge>
+        @endif
+    </x-header>
 
     @if (! $this->academicYear)
         <flux:callout variant="warning" icon="exclamation-triangle" heading="Sin año académico activo">
             No hay un año académico activo configurado para este colegio. Activa uno para comenzar a gestionar asistencia.
         </flux:callout>
     @else
-        {{-- Tarjetas KPI anuales compactas --}}
-        <div class="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-            <button
-                type="button"
-                wire:click="seleccionarFiltroAlerta('todos')"
-                class="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition {{ $filtroAlerta === 'todos' && $mesSeleccionado === '' ? 'border-zinc-900 bg-zinc-50 dark:border-white dark:bg-zinc-800/80' : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800/60' }}"
-            >
-                <div>
-                    <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Evaluados {{ $this->academicYear->name }}</div>
-                    <div class="text-[11px] text-zinc-400 dark:text-zinc-500">Acumulado anual</div>
-                </div>
-                <span class="text-xl font-bold tabular-nums text-zinc-900 dark:text-white">{{ $this->resumenAlertas['total'] }}</span>
-            </button>
+        {{-- Fila superior: Tarjetas KPI anuales compactas + Menú desplegable de Opciones --}}
+        <div class="flex flex-col gap-2.5 lg:flex-row lg:items-stretch">
+            <div class="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <button
+                    type="button"
+                    wire:click="seleccionarFiltroAlerta('todos')"
+                    class="flex items-center justify-between rounded-lg border px-3 py-2 text-left transition {{ $filtroAlerta === 'todos' && $mesSeleccionado === '' ? 'border-zinc-900 bg-zinc-50 dark:border-white dark:bg-zinc-800/80' : 'border-zinc-200 bg-white hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800/60' }}"
+                >
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Evaluados {{ $this->academicYear->name }}</div>
+                        <div class="text-[10px] text-zinc-400 dark:text-zinc-500">Acumulado anual</div>
+                    </div>
+                    <span class="text-lg font-bold tabular-nums text-zinc-900 dark:text-white">{{ $this->resumenAlertas['total'] }}</span>
+                </button>
 
-            <button
-                type="button"
-                wire:click="seleccionarFiltroAlerta('critica')"
-                class="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition {{ $filtroAlerta === 'critica' ? 'border-red-500 bg-red-50/70 dark:border-red-500 dark:bg-red-950/40' : 'border-red-200/80 bg-white hover:bg-red-50/40 dark:border-red-900/50 dark:bg-zinc-900 dark:hover:bg-red-950/20' }}"
-            >
-                <div>
-                    <div class="text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">Crítica (&lt; 85%)</div>
-                    <div class="text-[11px] text-red-500/80 dark:text-red-400/70">Anual</div>
-                </div>
-                <span class="text-xl font-bold tabular-nums text-red-700 dark:text-red-300">{{ $this->resumenAlertas['critica'] }}</span>
-            </button>
+                <button
+                    type="button"
+                    wire:click="seleccionarFiltroAlerta('critica')"
+                    class="flex items-center justify-between rounded-lg border px-3 py-2 text-left transition {{ $filtroAlerta === 'critica' ? 'border-red-500 bg-red-50/70 dark:border-red-500 dark:bg-red-950/40' : 'border-red-200/80 bg-white hover:bg-red-50/40 dark:border-red-900/50 dark:bg-zinc-900 dark:hover:bg-red-950/20' }}"
+                >
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">Crítica (&lt; 85%)</div>
+                        <div class="text-[10px] text-red-500/80 dark:text-red-400/70">Anual</div>
+                    </div>
+                    <span class="text-lg font-bold tabular-nums text-red-700 dark:text-red-300">{{ $this->resumenAlertas['critica'] }}</span>
+                </button>
 
-            <button
-                type="button"
-                wire:click="seleccionarFiltroAlerta('advertencia')"
-                class="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition {{ $filtroAlerta === 'advertencia' ? 'border-amber-500 bg-amber-50/70 dark:border-amber-500 dark:bg-amber-950/40' : 'border-amber-200/80 bg-white hover:bg-amber-50/40 dark:border-amber-900/50 dark:bg-zinc-900 dark:hover:bg-amber-950/20' }}"
-            >
-                <div>
-                    <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">Seguimiento (85–89.9%)</div>
-                    <div class="text-[11px] text-amber-500/80 dark:text-amber-400/70">Anual · Preventivo</div>
-                </div>
-                <span class="text-xl font-bold tabular-nums text-amber-700 dark:text-amber-300">{{ $this->resumenAlertas['advertencia'] }}</span>
-            </button>
+                <button
+                    type="button"
+                    wire:click="seleccionarFiltroAlerta('advertencia')"
+                    class="flex items-center justify-between rounded-lg border px-3 py-2 text-left transition {{ $filtroAlerta === 'advertencia' ? 'border-amber-500 bg-amber-50/70 dark:border-amber-500 dark:bg-amber-950/40' : 'border-amber-200/80 bg-white hover:bg-amber-50/40 dark:border-amber-900/50 dark:bg-zinc-900 dark:hover:bg-amber-950/20' }}"
+                >
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400">Seguimiento (85–89.9%)</div>
+                        <div class="text-[10px] text-amber-500/80 dark:text-amber-400/70">Anual · Preventivo</div>
+                    </div>
+                    <span class="text-lg font-bold tabular-nums text-amber-700 dark:text-amber-300">{{ $this->resumenAlertas['advertencia'] }}</span>
+                </button>
 
-            <button
-                type="button"
-                wire:click="seleccionarFiltroAlerta('normal')"
-                class="flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition {{ $filtroAlerta === 'normal' ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40' : 'border-emerald-200/80 bg-white hover:bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-zinc-900 dark:hover:bg-emerald-950/20' }}"
-            >
-                <div>
-                    <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Normal (&ge; 90%)</div>
-                    <div class="text-[11px] text-emerald-500/80 dark:text-emerald-400/70">Anual · En rango</div>
-                </div>
-                <span class="text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{{ $this->resumenAlertas['normal'] }}</span>
-            </button>
+                <button
+                    type="button"
+                    wire:click="seleccionarFiltroAlerta('normal')"
+                    class="flex items-center justify-between rounded-lg border px-3 py-2 text-left transition {{ $filtroAlerta === 'normal' ? 'border-emerald-500 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/40' : 'border-emerald-200/80 bg-white hover:bg-emerald-50/40 dark:border-emerald-900/50 dark:bg-zinc-900 dark:hover:bg-emerald-950/20' }}"
+                >
+                    <div>
+                        <div class="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Normal (&ge; 90%)</div>
+                        <div class="text-[10px] text-emerald-500/80 dark:text-emerald-400/70">Anual · En rango</div>
+                    </div>
+                    <span class="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{{ $this->resumenAlertas['normal'] }}</span>
+                </button>
+            </div>
+
+            <div class="flex items-stretch lg:shrink-0">
+                <flux:dropdown position="bottom" align="end" class="w-full lg:w-auto">
+                    <flux:button variant="primary" icon="bars-3" icon-trailing="chevron-down" class="w-full lg:h-full">
+                        Acciones
+                    </flux:button>
+
+                    <flux:menu>
+                        @if ($this->debeMostrarTabla)
+                            <flux:menu.item icon="printer" href="{{ $this->urlImprimir }}" target="_blank">
+                                Imprimir reporte
+                            </flux:menu.item>
+                        @else
+                            <flux:menu.item icon="printer" disabled>
+                                Imprimir reporte (elige un curso)
+                            </flux:menu.item>
+                        @endif
+
+                        @if ($this->puedeImportar())
+                            <flux:menu.separator />
+                            <flux:menu.item icon="arrow-up-tray" wire:click="abrirModalImportar">
+                                Importar Fullcollege
+                            </flux:menu.item>
+                            <flux:menu.item icon="calendar-days" wire:click="abrirModalNoLectivos">
+                                Días No Lectivos ({{ $this->diasNoLectivosCount }})
+                            </flux:menu.item>
+                        @endif
+                    </flux:menu>
+                </flux:dropdown>
+            </div>
         </div>
 
         {{-- Barra de filtros --}}
-        <div class="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-700 dark:bg-zinc-900 md:grid-cols-12">
+        <div class="grid grid-cols-1 gap-3 rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-700 dark:bg-zinc-900 md:grid-cols-12 items-center">
             <div class="md:col-span-5">
                 <flux:input
                     wire:model.live.debounce.300ms="search"
@@ -893,7 +1022,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
                 <div class="p-10 text-center">
                     <flux:heading size="lg">Sin registros de asistencia</flux:heading>
                     <p class="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                        @if ($this->filasBase->isEmpty())
+                        @if ($this->resumenAlertas['total'] === 0)
                             Importa el reporte Excel (.xlsx) de Fullcollege para comenzar a visualizar la asistencia y alertas.
                         @else
                             No se encontraron estudiantes que coincidan con los filtros actuales.
@@ -937,71 +1066,86 @@ new #[Title('Asistencia y Alertas')] class extends Component
                             >
                                 Porcentaje
                             </flux:table.column>
-                            <flux:table.column class="text-right text-[11px]">Acciones</flux:table.column>
                         </flux:table.columns>
 
                         <flux:table.rows>
                             @foreach ($this->filasFiltradas as $fila)
-                                <flux:table.row wire:key="asist-{{ $fila['registro_id'] }}" class="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors">
-                                    <flux:table.cell class="py-2.5 text-center font-mono text-xs text-zinc-500 dark:text-zinc-400">
+                                @php
+                                    $esCritico = $fila['nivel_alerta'] === 'critica';
+                                @endphp
+                                <flux:table.row
+                                    wire:key="asist-{{ $fila['registro_id'] }}"
+                                    class="transition-colors {{ $esCritico ? 'bg-red-50/75 hover:bg-red-100/70 dark:bg-red-950/35 dark:hover:bg-red-950/50' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40' }}"
+                                >
+                                    <flux:table.cell class="py-2 text-center font-mono text-xs {{ $esCritico ? 'text-red-700 dark:text-red-300 font-semibold' : 'text-zinc-500 dark:text-zinc-400' }}">
                                         {{ $fila['nro_lista'] ?? '—' }}
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5">
-                                        <div class="font-medium text-zinc-900 dark:text-white">{{ $fila['nombre'] }}</div>
-                                        <div class="text-xs text-zinc-500 dark:text-zinc-400">{{ $fila['curso_nombre'] }}</div>
+                                    <flux:table.cell class="py-2 max-w-[260px]">
+                                        <div class="text-xs font-semibold leading-tight truncate {{ $esCritico ? 'text-red-950 dark:text-red-100' : 'text-zinc-900 dark:text-white' }}" title="{{ $fila['nombre'] }}">
+                                            {{ $fila['nombre'] }}
+                                        </div>
+                                        @if (! $this->esCursoEspecifico)
+                                            <div class="text-[11px] {{ $esCritico ? 'text-red-700/80 dark:text-red-300/80' : 'text-zinc-500 dark:text-zinc-400' }}">
+                                                {{ $fila['curso_nombre'] }}
+                                            </div>
+                                        @endif
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5 whitespace-nowrap font-mono text-xs text-zinc-700 dark:text-zinc-300">
+                                    <flux:table.cell class="py-2 whitespace-nowrap font-mono text-xs {{ $esCritico ? 'text-red-900 dark:text-red-200' : 'text-zinc-700 dark:text-zinc-300' }}">
                                         {{ $fila['rut'] }}
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5 text-center">
-                                        <div class="font-semibold text-zinc-900 dark:text-white">{{ $fila['inasistencias_reales'] }}</div>
-                                        <div class="text-[11px] text-zinc-500 dark:text-zinc-400">de {{ $fila['trabajados'] }} días</div>
+                                    <flux:table.cell class="py-2 text-center" title="De {{ $fila['trabajados'] }} días trabajados">
+                                        <div class="text-xs font-semibold {{ $esCritico ? 'text-red-950 dark:text-red-100' : 'text-zinc-900 dark:text-white' }}">
+                                            {{ $fila['inasistencias_reales'] }}
+                                        </div>
+                                        <div class="text-[11px] {{ $esCritico ? 'text-red-700/80 dark:text-red-300/80' : 'text-zinc-500 dark:text-zinc-400' }}">
+                                            {{ number_format($fila['porcentaje_real'], 1) }}% real
+                                        </div>
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5 text-center">
-                                        @if ($fila['dias_justificados'] > 0)
-                                            <flux:badge color="sky" size="sm">
-                                                {{ $fila['dias_justificados'] }} {{ $fila['dias_justificados'] === 1 ? 'día' : 'días' }}
-                                            </flux:badge>
-                                            <div class="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
-                                                {{ $fila['cantidad_justificaciones'] }} {{ $fila['cantidad_justificaciones'] === 1 ? 'registro' : 'registros' }}
-                                            </div>
+                                    <flux:table.cell class="py-2 text-center">
+                                        @if ($this->puedeJustificar())
+                                            <button
+                                                type="button"
+                                                wire:click="abrirModalJustificar({{ $fila['estudiante_id'] }})"
+                                                title="Gestionar justificaciones"
+                                                class="group inline-flex flex-col items-center rounded-md px-2 py-1 transition hover:bg-sky-50 dark:hover:bg-sky-950/50 cursor-pointer"
+                                            >
+                                                @if ($fila['dias_justificados'] > 0)
+                                                    <flux:badge color="sky" size="sm" class="group-hover:ring-2 group-hover:ring-sky-300 dark:group-hover:ring-sky-700">
+                                                        {{ $fila['dias_justificados'] }} {{ $fila['dias_justificados'] === 1 ? 'día' : 'días' }}
+                                                    </flux:badge>
+                                                    <span class="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                                                        {{ $fila['cantidad_justificaciones'] }} {{ $fila['cantidad_justificaciones'] === 1 ? 'reg.' : 'regs.' }}
+                                                    </span>
+                                                @else
+                                                    <span class="inline-flex items-center gap-1 rounded-full border border-dashed border-zinc-300 px-2 py-0.5 text-xs font-medium text-zinc-500 group-hover:border-sky-400 group-hover:text-sky-700 dark:border-zinc-600 dark:text-zinc-400 dark:group-hover:border-sky-500 dark:group-hover:text-sky-300">
+                                                        <span>0</span>
+                                                        <flux:icon.plus class="size-3 opacity-60 group-hover:opacity-100" />
+                                                    </span>
+                                                @endif
+                                            </button>
                                         @else
-                                            <span class="text-zinc-400">0</span>
+                                            @if ($fila['dias_justificados'] > 0)
+                                                <flux:badge color="sky" size="sm">
+                                                    {{ $fila['dias_justificados'] }} {{ $fila['dias_justificados'] === 1 ? 'día' : 'días' }}
+                                                </flux:badge>
+                                            @else
+                                                <span class="text-xs text-zinc-400">0</span>
+                                            @endif
                                         @endif
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5 text-center font-semibold text-zinc-900 dark:text-white">
+                                    <flux:table.cell class="py-2 text-center text-xs font-semibold {{ $esCritico ? 'text-red-950 dark:text-red-100' : 'text-zinc-900 dark:text-white' }}">
                                         {{ $fila['inasistencia_final'] }}
                                     </flux:table.cell>
 
-                                    <flux:table.cell class="py-2.5 text-center">
-                                        @php
-                                            $badgeColor = match ($fila['nivel_alerta']) {
-                                                'critica' => 'red',
-                                                'advertencia' => 'amber',
-                                                default => 'emerald',
-                                            };
-                                        @endphp
-                                        <flux:badge :color="$badgeColor" size="sm">
+                                    <flux:table.cell class="py-2 text-center">
+                                        <flux:badge :color="$esCritico ? 'red' : 'emerald'" size="sm">
                                             {{ number_format($fila['porcentaje'], 1) }}%
                                         </flux:badge>
-                                    </flux:table.cell>
-
-                                    <flux:table.cell class="py-2.5 text-right">
-                                        @if ($this->puedeJustificar())
-                                            <flux:button
-                                                size="xs"
-                                                variant="subtle"
-                                                icon="document-check"
-                                                wire:click="abrirModalJustificar({{ $fila['estudiante_id'] }})"
-                                            >
-                                                Justificar
-                                            </flux:button>
-                                        @endif
                                     </flux:table.cell>
                                 </flux:table.row>
                             @endforeach
@@ -1012,7 +1156,7 @@ new #[Title('Asistencia y Alertas')] class extends Component
         </flux:card>
     @endif
 
-    {{-- Modal: Importar CSV de Fullcollege --}}
+    {{-- Modal: Importar Excel/CSV de Fullcollege --}}
     <flux:modal wire:model="modalImportar" class="max-w-2xl">
         <div class="space-y-5">
             <div>

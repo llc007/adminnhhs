@@ -314,6 +314,15 @@
             @endif
 
 
+            @if (! auth()->user()->hasRole('estudiante'))
+                <flux:sidebar.group :heading="__('Proyectos y Tareas')" class="grid mt-4">
+                    <flux:sidebar.item icon="view-columns" :href="route('tableros.index')"
+                        :current="request()->routeIs('tableros.*')" wire:navigate>
+                        {{ __('Tableros') }}
+                    </flux:sidebar.item>
+                </flux:sidebar.group>
+            @endif
+
         </flux:sidebar.nav>
 
         <flux:spacer />

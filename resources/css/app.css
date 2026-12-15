@@ -61,6 +61,33 @@ select:focus[data-flux-control] {
     @apply outline-hidden ring-2 ring-accent ring-offset-2 ring-offset-accent-foreground;
 }
 
+.kanban-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(115, 115, 115, 0.35) transparent;
+}
+
+.dark .kanban-scroll {
+    scrollbar-color: rgba(163, 163, 163, 0.3) transparent;
+}
+
+.kanban-scroll::-webkit-scrollbar {
+    height: 8px;
+    width: 6px;
+}
+
+.kanban-scroll::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.kanban-scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(115, 115, 115, 0.35);
+    border-radius: 9999px;
+}
+
+.kanban-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(115, 115, 115, 0.55);
+}
+
 /* \[:where(&)\]:size-4 {
     @apply size-4;
 } */

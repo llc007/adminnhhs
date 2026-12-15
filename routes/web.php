@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AsistenciaPrintController;
 use App\Http\Controllers\AtrasoPrintController;
 use App\Http\Controllers\BitacoraPrintController;
 use App\Http\Controllers\GoogleAuthController;
@@ -106,6 +107,7 @@ Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|ver-atraso
 // Asistencia y Alertas — Inspectoría, Directivos, Administradores y usuarios con permiso
 Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|administrador|directivo|inspector|ver-asistencia|justificar-asistencia|importar-asistencia'])->group(function () {
     Route::livewire('/asistencia', 'pages::asistencia.index')->name('asistencia.index');
+    Route::get('/asistencia/imprimir', [AsistenciaPrintController::class, 'imprimir'])->name('asistencia.imprimir');
 });
 
 // Gestión de Funcionarios — requiere permiso gestionar-funcionarios o superadmin
@@ -168,6 +170,10 @@ Route::middleware(['auth', 'verified', 'role_or_permission:ti|administrador|supe
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('/ti/mis-prestamos', 'pages::ti.prestamos.mis_prestamos')->name('ti.prestamos.mis_prestamos');
+
+    // Módulo de Tableros Kanban (Acceso por área/miembros controlado por Policy)
+    Route::livewire('/tableros', 'pages::tableros.index')->name('tableros.index');
+    Route::livewire('/tableros/{board}', 'pages::tableros.show')->name('tableros.show');
 });
 
 // Evaluación Docente y Directivos — Acceso público por QR + PIN para tablets (sin login)

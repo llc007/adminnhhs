@@ -436,7 +436,6 @@ new #[Title('Tareas de TI')] class extends Component {
                     'semanal' => '📅 Semanales',
                     'semestral' => '🏛️ Semestrales',
                     'anual' => '🎯 Anuales',
-                    'unica' => '📌 Puntuales',
                     'todas' => 'Todas las Frecuencias',
                 ];
             @endphp
@@ -448,6 +447,15 @@ new #[Title('Tareas de TI')] class extends Component {
                     {{ $label }}
                 </button>
             @endforeach
+            <a
+                href="{{ route('tableros.index', ['areaFiltro' => 'TI']) }}"
+                wire:navigate
+                class="inline-flex items-center gap-1.5 py-2.5 px-1 border-b-2 border-transparent font-medium text-sm whitespace-nowrap text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors duration-150"
+            >
+                <flux:icon name="view-columns" class="size-4" />
+                Puntuales (Tablero Kanban)
+                <flux:icon name="arrow-up-right" class="size-3.5" />
+            </a>
         </nav>
     </div>
 

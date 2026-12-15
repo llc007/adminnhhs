@@ -470,3 +470,43 @@ test('table can be sorted by nro_lista, nombre and porcentaje ascending and desc
     $component->call('sort', 'nombre');
     expect($component->get('filasFiltradas')->pluck('estudiante_id')->all())->toBe([$estudianteUno->id, $estudianteDos->id]);
 });
+
+test('inspector can open printable course attendance report and unauthorized user receives 403', function () {
+    [$inspector, $schoolId, $academicYearId, $cursoId, $estudianteUno] = setupAsistenciaEnvironment('inspector');
+
+    AsistenciaRegistro::withoutGlobalScopes()->create([
+        'school_id' => $schoolId,
+        'academic_year_id' => $academicYearId,
+        'estudiante_id' => $estudianteUno->id,
+        'nro_lista' => 5,
+        'trabajados' => 162,
+        'inasistencias_reales' => 26,
+        'porcentaje_fc' => 84.0,
+        'ultima_importacion_at' => now(),
+    ]);
+
+    AsistenciaJustificacion::withoutGlobalScopes()->create([
+        'school_id' => $schoolId,
+        'academic_year_id' => $academicYearId,
+        'estudiante_id' => $estudianteUno->id,
+        'user_id' => $inspector->id,
+        'fecha_inicio' => '2026-06-01',
+        'fecha_fin' => '2026-06-05',
+        'dias_habiles' => 5,
+        'motivo' => 'Licencia médica',
+    ]);
+
+    $this->actingAs($inspector)
+        ->get(route('asistencia.imprimir', ['curso' => $cursoId]))
+        ->assertOk()
+        ->assertSee('Reporte de Asistencia')
+        ->assertSee('BOBES CASTRO SIMON')
+        ->assertSee('84.0% real')
+        ->assertSee('87.0%');
+
+    [$docente] = setupAsistenciaEnvironment('docente');
+
+    $this->actingAs($docente)
+        ->get(route('asistencia.imprimir', ['curso' => $cursoId]))
+        ->assertForbidden();
+});

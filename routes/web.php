@@ -122,14 +122,14 @@ Route::middleware(['auth', 'verified', 'role_or_permission:superadmin|administra
     Route::livewire('/docentes', 'pages::usuarios.docentes.index')->name('docentes.index');
 });
 
-// Firma Electrónica de Docentes (Temporal — controlada por School::firmaDocentesHabilitada)
-Route::middleware(['auth', 'verified', 'role:docente,administrador,superadmin'])->group(function () {
+// Firma Electrónica de Docentes y Directivos (Temporal — controlada por School::firmaDocentesHabilitada)
+Route::middleware(['auth', 'verified', 'role:docente,directivo,administrador,superadmin'])->group(function () {
     Route::livewire('/mi-firma', 'pages::docentes.mi_firma')->name('docentes.mi_firma');
     Route::get('/mi-firma/imagen', [FirmaDocenteController::class, 'verPropia'])->name('docentes.mi_firma.ver');
 });
 
-// Administración y Descarga de Firmas Docentes — Administrador y Superadmin
-Route::middleware(['auth', 'verified', 'role:administrador,superadmin'])->group(function () {
+// Administración y Descarga de Firmas Electrónicas — Directivo, Administrador y Superadmin
+Route::middleware(['auth', 'verified', 'role:directivo,administrador,superadmin'])->group(function () {
     Route::livewire('/admin/firmas-docentes', 'pages::admin.firmas_docentes')->name('admin.firmas_docentes');
     Route::get('/admin/firmas-docentes/descargar-zip', [FirmaDocenteController::class, 'descargarZip'])->name('admin.firmas_docentes.descargar_zip');
     Route::get('/admin/firmas-docentes/{user}/ver', [FirmaDocenteController::class, 'ver'])->name('admin.firmas_docentes.ver');

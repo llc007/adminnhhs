@@ -48,8 +48,8 @@
                     </flux:sidebar.item>
                 </flux:sidebar.group>
             @endif
-            @if (auth()->user()->hasRole('docente') && $modulosFirmaDocentes)
-                <flux:sidebar.group class="grid mb-2" :heading="__('Mi Perfil Docente')">
+            @if (auth()->user()->hasRole(['docente', 'directivo']) && $modulosFirmaDocentes)
+                <flux:sidebar.group class="grid mb-2" :heading="__('Firma Electrónica')">
                     <flux:sidebar.item icon="pencil-square" :href="route('docentes.mi_firma')"
                         :current="request()->routeIs('docentes.mi_firma')" wire:navigate>
                         {{ __('Mi Firma') }}
@@ -225,17 +225,19 @@
                 </flux:sidebar.group>
             @endif
 
-            @if (auth()->user()->hasRole(['administrador', 'superadmin']))
+            @if (auth()->user()->hasRole(['administrador', 'superadmin', 'directivo']))
                 <flux:sidebar.group :heading="__('Administración')" class="grid mt-4">
-                    <flux:sidebar.item icon="arrow-path-rounded-square"
-                        :href="route('estudiantes.sincronizar_correos')"
-                        :current="request()->routeIs('estudiantes.sincronizar_correos')" wire:navigate>
-                        {{ __('Sincronizar Correos') }}
-                    </flux:sidebar.item>
+                    @if (auth()->user()->hasRole(['administrador', 'superadmin']))
+                        <flux:sidebar.item icon="arrow-path-rounded-square"
+                            :href="route('estudiantes.sincronizar_correos')"
+                            :current="request()->routeIs('estudiantes.sincronizar_correos')" wire:navigate>
+                            {{ __('Sincronizar Correos') }}
+                        </flux:sidebar.item>
+                    @endif
                     <flux:sidebar.item icon="pencil-square"
                         :href="route('admin.firmas_docentes')"
                         :current="request()->routeIs('admin.firmas_docentes')" wire:navigate>
-                        {{ __('Firmas Docentes') }}
+                        {{ __('Firmas Electrónicas') }}
                     </flux:sidebar.item>
                     @if (auth()->user()->hasRole('superadmin'))
                         <flux:sidebar.item icon="adjustments-horizontal" :href="route('admin.modules')"

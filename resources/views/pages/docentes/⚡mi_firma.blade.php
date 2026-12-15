@@ -21,7 +21,7 @@ new #[Title('Mi Firma Electrónica')] class extends Component
     {
         $user = Auth::user();
 
-        if (! $user || ! $user->hasRole(['docente', 'administrador', 'superadmin'])) {
+        if (! $user || ! $user->hasRole(['docente', 'directivo', 'administrador', 'superadmin'])) {
             abort(403, 'No tienes permiso para acceder a esta sección.');
         }
 
@@ -114,7 +114,7 @@ new #[Title('Mi Firma Electrónica')] class extends Component
                 <div class="flex items-start sm:items-center gap-2.5">
                     <flux:icon.information-circle class="size-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5 sm:mt-0" />
                     <span>
-                        <strong>Vista de administrador:</strong> este módulo está actualmente desactivado para los docentes.
+                        <strong>Vista de administrador:</strong> este módulo está actualmente desactivado para docentes y directivos.
                     </span>
                 </div>
                 <flux:button size="sm" variant="ghost" :href="route('admin.firmas_docentes')" wire:navigate class="self-end sm:self-auto">

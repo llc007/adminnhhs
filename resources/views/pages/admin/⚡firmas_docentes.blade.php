@@ -8,11 +8,13 @@ use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Firmas Electrónicas Docentes')] class extends Component
+new #[Title('Firmas Electrónicas')] class extends Component
 {
     public string $search = '';
 
     public string $filtroEstado = 'todos'; // 'todos', 'firmados', 'pendientes'
+
+    public string $filtroRol = 'todos'; // 'todos', 'docente', 'directivo'
 
     public bool $moduloHabilitado = false;
 
@@ -20,7 +22,7 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
 
     public function mount(): void
     {
-        if (! Auth::user()?->hasRole(['administrador', 'superadmin'])) {
+        if (! Auth::user()?->hasRole(['directivo', 'administrador', 'superadmin'])) {
             abort(403, 'No tienes permiso para acceder a esta página.');
         }
 
@@ -32,9 +34,15 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
         }
     }
 
+    #[Computed]
+    public function puedeAdministrar(): bool
+    {
+        return (bool) Auth::user()?->hasRole(['administrador', 'superadmin']);
+    }
+
     public function guardarConfiguracion(): void
     {
-        if (! Auth::user()?->hasRole(['administrador', 'superadmin'])) {
+        if (! $this->puedeAdministrar) {
             abort(403);
         }
 
@@ -62,35 +70,35 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
         Flux::toast(
             heading: 'Configuración actualizada',
             text: $school->firmaDocentesHabilitada()
-                ? 'El módulo "Mi Firma" está ACTIVO para los docentes.'
-                : 'El módulo "Mi Firma" quedó desactivado para los docentes.',
+                ? 'El módulo "Mi Firma" está ACTIVO para docentes y directivos.'
+                : 'El módulo "Mi Firma" quedó desactivado para docentes y directivos.',
             variant: $school->firmaDocentesHabilitada() ? 'success' : 'warning'
         );
     }
 
     public function eliminarFirma(int $userId, FirmaDocenteService $service): void
     {
-        if (! Auth::user()?->hasRole(['administrador', 'superadmin'])) {
+        if (! $this->puedeAdministrar) {
             abort(403);
         }
 
         $schoolId = Auth::user()->current_school_id;
 
-        $docente = User::query()
+        $usuario = User::query()
             ->where('id', $userId)
             ->whereHas('schools', fn ($q) => $q->where('schools.id', $schoolId))
             ->first();
 
-        if (! $docente) {
+        if (! $usuario) {
             return;
         }
 
-        $service->eliminar($docente);
-        unset($this->docentes, $this->estadisticas);
+        $service->eliminar($usuario);
+        unset($this->todosDocentes, $this->docentes, $this->estadisticas);
 
         Flux::toast(
             heading: 'Firma eliminada',
-            text: "Se eliminó la firma de {$docente->nombreCompleto()}.",
+            text: "Se eliminó la firma de {$usuario->nombreCompleto()}.",
             variant: 'success'
         );
     }
@@ -118,7 +126,8 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
 
         return User::query()
             ->whereHas('schools', fn ($q) => $q->where('schools.id', $this->schoolId))
-            ->whereHas('roles', fn ($q) => $q->where('roles.team_id', $this->schoolId)->where('roles.name', 'docente'))
+            ->whereHas('roles', fn ($q) => $q->where('roles.team_id', $this->schoolId)->whereIn('roles.name', ['docente', 'directivo']))
+            ->with(['roles' => fn ($q) => $q->where('roles.team_id', $this->schoolId)->whereIn('roles.name', ['docente', 'directivo'])])
             ->orderBy('apellido_pat')
             ->orderBy('apellido_mat')
             ->orderBy('nombres')
@@ -148,8 +157,8 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
         $search = mb_strtolower(trim($this->search), 'UTF-8');
 
         return $this->todosDocentes
-            ->filter(function (User $docente) use ($search) {
-                $tieneFirma = $docente->tieneFirma();
+            ->filter(function (User $usuario) use ($search) {
+                $tieneFirma = $usuario->tieneFirma();
 
                 if ($this->filtroEstado === 'firmados' && ! $tieneFirma) {
                     return false;
@@ -159,15 +168,23 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                     return false;
                 }
 
+                if ($this->filtroRol !== 'todos') {
+                    $roleNames = $usuario->roles->pluck('name')->all();
+
+                    if (! in_array($this->filtroRol, $roleNames, true)) {
+                        return false;
+                    }
+                }
+
                 if ($search === '') {
                     return true;
                 }
 
                 $haystack = mb_strtolower(implode(' ', array_filter([
-                    $docente->nombreCompleto(),
-                    $docente->email,
-                    $docente->rutCompleto(),
-                    $docente->rut_numero,
+                    $usuario->nombreCompleto(),
+                    $usuario->email,
+                    $usuario->rutCompleto(),
+                    $usuario->rut_numero,
                 ])), 'UTF-8');
 
                 return str_contains($haystack, $search);
@@ -178,59 +195,61 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
 
 <div class="max-w-7xl mx-auto w-full pb-12 space-y-6">
     <x-header
-        :titulo="__('Firmas Electrónicas Docentes')"
-        :subtitulo="__('Administra la habilitación temporal del módulo y descarga las firmas en PNG sin fondo (500×400 px).')"
+        :titulo="__('Firmas Electrónicas')"
+        :subtitulo="__('Visualiza y descarga las firmas de docentes y directivos en PNG sin fondo (500×400 px).')"
         icono="pencil-square"
     />
 
-    {{-- Control de visibilidad temporal --}}
-    <form wire:submit="guardarConfiguracion" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-sm space-y-4">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div class="space-y-1">
-                <div class="flex items-center gap-2.5">
-                    <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
-                        Visibilidad para Docentes
-                    </h3>
-                    @if ($this->moduloActivoActualmente)
-                        <flux:badge color="emerald" size="sm">Activo</flux:badge>
-                    @else
-                        <flux:badge color="zinc" size="sm">Desactivado</flux:badge>
-                    @endif
+    {{-- Control de visibilidad temporal (solo Administrador y Superadmin) --}}
+    @if ($this->puedeAdministrar)
+        <form wire:submit="guardarConfiguracion" class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-sm space-y-4">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="flex items-center gap-2.5">
+                        <h3 class="text-base font-bold text-zinc-900 dark:text-zinc-100">
+                            Visibilidad para Docentes y Directivos
+                        </h3>
+                        @if ($this->moduloActivoActualmente)
+                            <flux:badge color="emerald" size="sm">Activo</flux:badge>
+                        @else
+                            <flux:badge color="zinc" size="sm">Desactivado</flux:badge>
+                        @endif
+                    </div>
+                    <p class="text-xs text-zinc-500 dark:text-zinc-400">
+                        Actívalo solo durante los días de recolección. Al desactivarlo, se oculta "Mi Firma", pero las firmas ya registradas siguen disponibles para descarga aquí.
+                    </p>
                 </div>
-                <p class="text-xs text-zinc-500 dark:text-zinc-400">
-                    Actívalo solo durante los días de recolección. Al desactivarlo, los docentes dejan de ver el módulo, pero tú siempre podrás descargar las firmas aquí.
-                </p>
+
+                <div class="flex flex-wrap items-end gap-3">
+                    <div class="flex items-center gap-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2">
+                        <flux:switch wire:model.live="moduloHabilitado" />
+                        <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
+                            {{ $moduloHabilitado ? 'Habilitado' : 'Deshabilitado' }}
+                        </span>
+                    </div>
+
+                    <div class="w-44">
+                        <flux:input
+                            type="date"
+                            wire:model="visibleHasta"
+                            :label="__('Visible hasta (opcional)')"
+                            size="sm"
+                        />
+                    </div>
+
+                    <flux:button type="submit" variant="primary" size="sm" class="bg-[#00376e] hover:bg-blue-800 text-white">
+                        Guardar
+                    </flux:button>
+                </div>
             </div>
-
-            <div class="flex flex-wrap items-end gap-3">
-                <div class="flex items-center gap-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/60 px-3.5 py-2">
-                    <flux:switch wire:model.live="moduloHabilitado" />
-                    <span class="text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-                        {{ $moduloHabilitado ? 'Habilitado' : 'Deshabilitado' }}
-                    </span>
-                </div>
-
-                <div class="w-44">
-                    <flux:input
-                        type="date"
-                        wire:model="visibleHasta"
-                        :label="__('Visible hasta (opcional)')"
-                        size="sm"
-                    />
-                </div>
-
-                <flux:button type="submit" variant="primary" size="sm" class="bg-[#00376e] hover:bg-blue-800 text-white">
-                    Guardar
-                </flux:button>
-            </div>
-        </div>
-        <flux:error name="visibleHasta" />
-    </form>
+            <flux:error name="visibleHasta" />
+        </form>
+    @endif
 
     {{-- KPIs --}}
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 shadow-sm">
-            <p class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Total Docentes</p>
+            <p class="text-xs font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Total Docentes y Directivos</p>
             <p class="mt-2 text-3xl font-extrabold text-zinc-900 dark:text-zinc-100">{{ $this->estadisticas['total'] }}</p>
         </div>
         <div class="rounded-2xl border border-emerald-200/80 dark:border-emerald-800/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-5 shadow-sm">
@@ -248,13 +267,13 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
 
     {{-- Filtros y descarga masiva --}}
     <div class="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 shadow-sm overflow-hidden">
-        <div class="p-4 sm:p-5 border-b border-zinc-100 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1">
+        <div class="p-4 sm:p-5 border-b border-zinc-100 dark:border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 flex-1">
                 <div class="w-full sm:max-w-xs">
                     <flux:input
                         wire:model.live.debounce.250ms="search"
                         icon="magnifying-glass"
-                        placeholder="Buscar docente por nombre, RUT o correo..."
+                        placeholder="Buscar por nombre, RUT o correo..."
                         clearable
                     />
                 </div>
@@ -282,6 +301,30 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                         Pendientes ({{ $this->estadisticas['pendientes'] }})
                     </button>
                 </div>
+
+                <div class="flex items-center gap-1 rounded-xl bg-zinc-100 dark:bg-zinc-800 p-1 self-start">
+                    <button
+                        type="button"
+                        wire:click="$set('filtroRol', 'todos')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer {{ $filtroRol === 'todos' ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-xs' : 'text-zinc-600 dark:text-zinc-400' }}"
+                    >
+                        Todos los roles
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="$set('filtroRol', 'docente')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer {{ $filtroRol === 'docente' ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-xs' : 'text-zinc-600 dark:text-zinc-400' }}"
+                    >
+                        Docentes
+                    </button>
+                    <button
+                        type="button"
+                        wire:click="$set('filtroRol', 'directivo')"
+                        class="px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer {{ $filtroRol === 'directivo' ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-xs' : 'text-zinc-600 dark:text-zinc-400' }}"
+                    >
+                        Directivos
+                    </button>
+                </div>
             </div>
 
             <div class="flex items-center gap-2">
@@ -303,17 +346,18 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
             </div>
         </div>
 
-        {{-- Tabla de docentes --}}
+        {{-- Tabla de docentes y directivos --}}
         @if ($this->docentes->isEmpty())
             <div class="p-12 text-center text-sm text-zinc-500 dark:text-zinc-400">
-                No se encontraron docentes con los filtros seleccionados.
+                No se encontraron docentes ni directivos con los filtros seleccionados.
             </div>
         @else
             <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr class="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                            <th class="py-3 px-4">Docente</th>
+                            <th class="py-3 px-4">Nombre</th>
+                            <th class="py-3 px-4">Rol</th>
                             <th class="py-3 px-4">Estado</th>
                             <th class="py-3 px-4">Vista Previa</th>
                             <th class="py-3 px-4">Última Actualización</th>
@@ -321,17 +365,28 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">
-                        @foreach ($this->docentes as $docente)
-                            @php($tieneFirma = $docente->tieneFirma())
-                            <tr wire:key="docente-firma-{{ $docente->id }}" class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition">
+                        @foreach ($this->docentes as $usuario)
+                            @php($tieneFirma = $usuario->tieneFirma())
+                            @php($rolesUsuario = $usuario->roles->pluck('name')->all())
+                            <tr wire:key="usuario-firma-{{ $usuario->id }}" class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition">
                                 <td class="py-3.5 px-4">
                                     <div class="font-semibold text-zinc-900 dark:text-zinc-100">
-                                        {{ $docente->nombreCompleto() }}
+                                        {{ $usuario->nombreCompleto() }}
                                     </div>
                                     <div class="text-xs text-zinc-500 dark:text-zinc-400">
-                                        {{ $docente->email }}
-                                        @if ($docente->rutCompleto())
-                                            · {{ $docente->rutCompleto() }}
+                                        {{ $usuario->email }}
+                                        @if ($usuario->rutCompleto())
+                                            · {{ $usuario->rutCompleto() }}
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="py-3.5 px-4">
+                                    <div class="flex flex-wrap gap-1">
+                                        @if (in_array('directivo', $rolesUsuario, true))
+                                            <flux:badge color="blue" size="sm">Directivo</flux:badge>
+                                        @endif
+                                        @if (in_array('docente', $rolesUsuario, true))
+                                            <flux:badge color="zinc" size="sm">Docente</flux:badge>
                                         @endif
                                     </div>
                                 </td>
@@ -349,8 +404,8 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                                             style="background-image: linear-gradient(45deg, #f4f4f5 25%, transparent 25%), linear-gradient(-45deg, #f4f4f5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f4f4f5 75%), linear-gradient(-45deg, transparent 75%, #f4f4f5 75%); background-size: 10px 10px; background-position: 0 0, 0 5px, 5px -5px, -5px 0px; background-color: #ffffff;"
                                         >
                                             <img
-                                                src="{{ route('admin.firmas_docentes.ver', ['user' => $docente->id, 'v' => $docente->firma_actualizada_at?->timestamp ?? 1]) }}"
-                                                alt="Firma de {{ $docente->nombreCompleto() }}"
+                                                src="{{ route('admin.firmas_docentes.ver', ['user' => $usuario->id, 'v' => $usuario->firma_actualizada_at?->timestamp ?? 1]) }}"
+                                                alt="Firma de {{ $usuario->nombreCompleto() }}"
                                                 class="w-full h-full object-contain"
                                             >
                                         </div>
@@ -359,8 +414,8 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                                     @endif
                                 </td>
                                 <td class="py-3.5 px-4 text-xs text-zinc-600 dark:text-zinc-400">
-                                    @if ($tieneFirma && $docente->firma_actualizada_at)
-                                        {{ $docente->firma_actualizada_at->setTimezone('America/Santiago')->format('d/m/Y H:i') }}
+                                    @if ($tieneFirma && $usuario->firma_actualizada_at)
+                                        {{ $usuario->firma_actualizada_at->setTimezone('America/Santiago')->format('d/m/Y H:i') }}
                                     @else
                                         —
                                     @endif
@@ -369,21 +424,23 @@ new #[Title('Firmas Electrónicas Docentes')] class extends Component
                                     @if ($tieneFirma)
                                         <div class="inline-flex items-center gap-1.5">
                                             <flux:button
-                                                :href="route('admin.firmas_docentes.descargar', ['user' => $docente->id])"
+                                                :href="route('admin.firmas_docentes.descargar', ['user' => $usuario->id])"
                                                 size="sm"
                                                 variant="outline"
                                                 icon="arrow-down-tray"
                                             >
                                                 PNG
                                             </flux:button>
-                                            <flux:button
-                                                wire:click="eliminarFirma({{ $docente->id }})"
-                                                wire:confirm="¿Seguro que deseas eliminar la firma de {{ $docente->nombreCompleto() }}? El docente deberá volver a firmarla."
-                                                size="sm"
-                                                variant="ghost"
-                                                icon="trash"
-                                                class="text-red-600 hover:text-red-700"
-                                            />
+                                            @if ($this->puedeAdministrar)
+                                                <flux:button
+                                                    wire:click="eliminarFirma({{ $usuario->id }})"
+                                                    wire:confirm="¿Seguro que deseas eliminar la firma de {{ $usuario->nombreCompleto() }}? Deberá volver a firmarla."
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    icon="trash"
+                                                    class="text-red-600 hover:text-red-700"
+                                                />
+                                            @endif
                                         </div>
                                     @endif
                                 </td>

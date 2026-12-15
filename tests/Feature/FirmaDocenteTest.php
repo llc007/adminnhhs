@@ -136,9 +136,13 @@ test('empty transparent canvas is rejected and not saved', function () {
     expect($docente->firma_path)->toBeNull();
 });
 
-test('only docentes and admins can access mi firma and only admins can access admin panel', function () {
+test('only docentes, directivos and admins can access mi firma and docentes cannot view or download others', function () {
+    Storage::fake('local');
     [$school, $estudiante] = createSchoolWithUser('estudiante');
     [, $docente] = createSchoolWithUser('docente', $school);
+    [, $otroDocente] = createSchoolWithUser('docente', $school);
+
+    app(FirmaDocenteService::class)->guardarDesdeDataUrl($otroDocente, sampleSignatureDataUrl());
 
     $this->actingAs($estudiante)
         ->get(route('docentes.mi_firma'))
@@ -153,8 +157,74 @@ test('only docentes and admins can access mi firma and only admins can access ad
         ->assertForbidden();
 
     $this->actingAs($docente)
+        ->get(route('admin.firmas_docentes.ver', $otroDocente))
+        ->assertForbidden();
+
+    $this->actingAs($docente)
+        ->get(route('admin.firmas_docentes.descargar', $otroDocente))
+        ->assertForbidden();
+
+    $this->actingAs($docente)
         ->get(route('admin.firmas_docentes.descargar_zip'))
         ->assertForbidden();
+});
+
+test('directivo can register own signature and view or download signatures of docentes and directivos without deleting or toggling config', function () {
+    Storage::fake('local');
+    [$school, $directivo] = createSchoolWithUser('directivo');
+    [, $docente] = createSchoolWithUser('docente', $school);
+
+    $school->actualizarConfigFirmaDocentes(true);
+
+    // Directivo registers own signature
+    $this->actingAs($directivo);
+    $this->get(route('docentes.mi_firma'))->assertOk();
+
+    Livewire::test('pages::docentes.mi_firma')
+        ->call('guardarFirma', sampleSignatureDataUrl());
+
+    $directivo->refresh();
+    expect($directivo->tieneFirma())->toBeTrue();
+
+    // Docente registers signature
+    app(FirmaDocenteService::class)->guardarDesdeDataUrl($docente, sampleSignatureDataUrl());
+    $docente->refresh();
+
+    // Directivo can view panel, preview and download others' PNG and ZIP
+    $this->actingAs($directivo)
+        ->get(route('admin.firmas_docentes'))
+        ->assertOk()
+        ->assertSee($docente->nombreCompleto())
+        ->assertSee($directivo->nombreCompleto());
+
+    $this->actingAs($directivo)
+        ->get(route('admin.firmas_docentes.ver', $docente))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/png');
+
+    $this->actingAs($directivo)
+        ->get(route('admin.firmas_docentes.descargar', $docente))
+        ->assertOk()
+        ->assertDownload($docente->firmaFilename());
+
+    $zipResponse = $this->actingAs($directivo)
+        ->get(route('admin.firmas_docentes.descargar_zip'))
+        ->assertOk();
+
+    expect($zipResponse->headers->get('content-type'))->toContain('application/zip');
+
+    // Directivo cannot toggle visibility or delete another user's signature
+    Livewire::actingAs($directivo)
+        ->test('pages::admin.firmas_docentes')
+        ->call('guardarConfiguracion')
+        ->assertForbidden();
+
+    Livewire::actingAs($directivo)
+        ->test('pages::admin.firmas_docentes')
+        ->call('eliminarFirma', $docente->id)
+        ->assertForbidden();
+
+    expect($docente->fresh()->tieneFirma())->toBeTrue();
 });
 
 test('admin can toggle visibility, download png and zip even after disabling module, and delete signature', function () {

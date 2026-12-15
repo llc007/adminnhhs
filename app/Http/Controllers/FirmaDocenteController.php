@@ -70,32 +70,32 @@ class FirmaDocenteController extends Controller
      */
     public function descargarZip(): BinaryFileResponse
     {
-        $admin = Auth::user();
+        $viewer = Auth::user();
 
-        if (! $admin || ! $admin->hasRole(['administrador', 'superadmin'])) {
+        if (! $viewer || ! $viewer->hasRole(['directivo', 'administrador', 'superadmin'])) {
             abort(403);
         }
 
-        $schoolId = $admin->current_school_id;
+        $schoolId = $viewer->current_school_id;
 
         if (! $schoolId) {
             abort(404, 'No hay un colegio activo seleccionado.');
         }
 
-        $docentes = User::query()
+        $usuarios = User::query()
             ->whereHas('schools', fn ($q) => $q->where('schools.id', $schoolId))
-            ->whereHas('roles', fn ($q) => $q->where('roles.team_id', $schoolId)->where('roles.name', 'docente'))
+            ->whereHas('roles', fn ($q) => $q->where('roles.team_id', $schoolId)->whereIn('roles.name', ['docente', 'directivo']))
             ->whereNotNull('firma_path')
             ->orderBy('apellido_pat')
             ->orderBy('nombres')
             ->get()
             ->filter(fn (User $u) => $u->tieneFirma());
 
-        if ($docentes->isEmpty()) {
+        if ($usuarios->isEmpty()) {
             abort(404, 'No hay firmas registradas para descargar.');
         }
 
-        $tmpPath = tempnam(sys_get_temp_dir(), 'firmas_docentes_');
+        $tmpPath = tempnam(sys_get_temp_dir(), 'firmas_');
 
         if ($tmpPath === false) {
             abort(500, 'No se pudo preparar el archivo ZIP.');
@@ -110,17 +110,17 @@ class FirmaDocenteController extends Controller
 
         $usedNames = [];
 
-        foreach ($docentes as $docente) {
-            $baseName = $docente->firmaFilename();
+        foreach ($usuarios as $usuario) {
+            $baseName = $usuario->firmaFilename();
             $entryName = $baseName;
 
             if (isset($usedNames[$entryName])) {
-                $slug = Str::slug($docente->nombreCompleto() ?: 'docente', '_');
-                $entryName = "{$slug}_{$docente->id}_firma.png";
+                $slug = Str::slug($usuario->nombreCompleto() ?: 'usuario', '_');
+                $entryName = "{$slug}_{$usuario->id}_firma.png";
             }
 
             $usedNames[$entryName] = true;
-            $zip->addFromString($entryName, Storage::disk('local')->get($docente->firma_path));
+            $zip->addFromString($entryName, Storage::disk('local')->get($usuario->firma_path));
         }
 
         $zip->close();
@@ -128,26 +128,26 @@ class FirmaDocenteController extends Controller
         $fecha = now('America/Santiago')->format('Y-m-d');
 
         return response()
-            ->download($tmpPath, "firmas_docentes_{$fecha}.zip", [
+            ->download($tmpPath, "firmas_{$fecha}.zip", [
                 'Content-Type' => 'application/zip',
             ])
             ->deleteFileAfterSend(true);
     }
 
     /**
-     * Ensure the current user is an admin and the target user belongs to the same school.
+     * Ensure the current user can view/download signatures and the target user belongs to the same school.
      */
-    private function autorizarDocenteDeColegio(User $docente): void
+    private function autorizarDocenteDeColegio(User $usuario): void
     {
-        $admin = Auth::user();
+        $viewer = Auth::user();
 
-        if (! $admin || ! $admin->hasRole(['administrador', 'superadmin'])) {
+        if (! $viewer || ! $viewer->hasRole(['directivo', 'administrador', 'superadmin'])) {
             abort(403);
         }
 
-        $schoolId = $admin->current_school_id;
+        $schoolId = $viewer->current_school_id;
 
-        if (! $schoolId || ! $docente->schools()->where('schools.id', $schoolId)->exists()) {
+        if (! $schoolId || ! $usuario->schools()->where('schools.id', $schoolId)->exists()) {
             abort(404);
         }
     }

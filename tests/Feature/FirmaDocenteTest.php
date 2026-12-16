@@ -190,12 +190,13 @@ test('directivo can register own signature and view or download signatures of do
     app(FirmaDocenteService::class)->guardarDesdeDataUrl($docente, sampleSignatureDataUrl());
     $docente->refresh();
 
-    // Directivo can view panel, preview and download others' PNG and ZIP
+    // Directivo can view panel, inline preview and download others' PNG and ZIP
     $this->actingAs($directivo)
         ->get(route('admin.firmas_docentes'))
         ->assertOk()
         ->assertSee($docente->nombreCompleto())
-        ->assertSee($directivo->nombreCompleto());
+        ->assertSee($directivo->nombreCompleto())
+        ->assertSee('data:image/png;base64,');
 
     $this->actingAs($directivo)
         ->get(route('admin.firmas_docentes.ver', $docente))

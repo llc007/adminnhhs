@@ -3,13 +3,18 @@
 use App\Models\User;
 use App\Services\FirmaDocenteService;
 use Flux\Flux;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 new #[Title('Firmas Electrónicas')] class extends Component
 {
+    use WithPagination;
+
     public string $search = '';
 
     public string $filtroEstado = 'todos'; // 'todos', 'firmados', 'pendientes'
@@ -32,6 +37,40 @@ new #[Title('Firmas Electrónicas')] class extends Component
             $this->moduloHabilitado = filter_var($school->modulos_publicados['firma_docentes_habilitada'] ?? false, FILTER_VALIDATE_BOOLEAN);
             $this->visibleHasta = $school->firmaDocentesHasta() ?? '';
         }
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFiltroEstado(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFiltroRol(): void
+    {
+        $this->resetPage();
+    }
+
+    /**
+     * Return an inline base64 data URI for the user's signature to avoid
+     * firing dozens of concurrent authenticated HTTP requests per page load.
+     */
+    public function firmaPreviewUri(User $usuario): ?string
+    {
+        if (! filled($usuario->firma_path) || ! Storage::disk('local')->exists($usuario->firma_path)) {
+            return null;
+        }
+
+        $bytes = Storage::disk('local')->get($usuario->firma_path);
+
+        if ($bytes === null || $bytes === '') {
+            return null;
+        }
+
+        return 'data:image/png;base64,'.base64_encode($bytes);
     }
 
     #[Computed]
@@ -152,11 +191,11 @@ new #[Title('Firmas Electrónicas')] class extends Component
     }
 
     #[Computed]
-    public function docentes()
+    public function docentes(): LengthAwarePaginator
     {
         $search = mb_strtolower(trim($this->search), 'UTF-8');
 
-        return $this->todosDocentes
+        $filtered = $this->todosDocentes
             ->filter(function (User $usuario) use ($search) {
                 $tieneFirma = $usuario->tieneFirma();
 
@@ -190,6 +229,17 @@ new #[Title('Firmas Electrónicas')] class extends Component
                 return str_contains($haystack, $search);
             })
             ->values();
+
+        $perPage = 25;
+        $page = $this->getPage();
+
+        return new LengthAwarePaginator(
+            $filtered->forPage($page, $perPage)->values(),
+            $filtered->count(),
+            $perPage,
+            $page,
+            ['path' => request()->url(), 'query' => request()->query()]
+        );
     }
 }; ?>
 
@@ -366,7 +416,8 @@ new #[Title('Firmas Electrónicas')] class extends Component
                     </thead>
                     <tbody class="divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">
                         @foreach ($this->docentes as $usuario)
-                            @php($tieneFirma = $usuario->tieneFirma())
+                            @php($previewUri = $this->firmaPreviewUri($usuario))
+                            @php($tieneFirma = $previewUri !== null)
                             @php($rolesUsuario = $usuario->roles->pluck('name')->all())
                             <tr wire:key="usuario-firma-{{ $usuario->id }}" class="hover:bg-zinc-50/60 dark:hover:bg-zinc-800/30 transition">
                                 <td class="py-3.5 px-4">
@@ -404,7 +455,7 @@ new #[Title('Firmas Electrónicas')] class extends Component
                                             style="background-image: linear-gradient(45deg, #f4f4f5 25%, transparent 25%), linear-gradient(-45deg, #f4f4f5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #f4f4f5 75%), linear-gradient(-45deg, transparent 75%, #f4f4f5 75%); background-size: 10px 10px; background-position: 0 0, 0 5px, 5px -5px, -5px 0px; background-color: #ffffff;"
                                         >
                                             <img
-                                                src="{{ route('admin.firmas_docentes.ver', ['user' => $usuario->id, 'v' => $usuario->firma_actualizada_at?->timestamp ?? 1]) }}"
+                                                src="{{ $previewUri }}"
                                                 alt="Firma de {{ $usuario->nombreCompleto() }}"
                                                 class="w-full h-full object-contain"
                                             >
@@ -449,6 +500,12 @@ new #[Title('Firmas Electrónicas')] class extends Component
                     </tbody>
                 </table>
             </div>
+
+            @if ($this->docentes->hasPages())
+                <div class="p-4 border-t border-zinc-100 dark:border-zinc-800">
+                    <flux:pagination :paginator="$this->docentes" />
+                </div>
+            @endif
         @endif
     </div>
 </div>

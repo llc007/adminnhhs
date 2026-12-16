@@ -26,7 +26,7 @@ class FirmaDocenteController extends Controller
 
         return response(Storage::disk('local')->get($user->firma_path), 200, [
             'Content-Type' => 'image/png',
-            'Cache-Control' => 'private, no-store, max-age=0',
+            'Cache-Control' => 'private, max-age=86400',
         ]);
     }
 
@@ -43,7 +43,7 @@ class FirmaDocenteController extends Controller
 
         return response(Storage::disk('local')->get($user->firma_path), 200, [
             'Content-Type' => 'image/png',
-            'Cache-Control' => 'private, no-store, max-age=0',
+            'Cache-Control' => 'private, max-age=86400',
         ]);
     }
 

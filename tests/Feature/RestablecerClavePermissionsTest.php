@@ -101,3 +101,30 @@ test('restablecer-contrasenas permission is listed in roles and permissions modu
         ->assertSee('restablecer-contrasenas')
         ->assertSee('Ver módulo Restablecer Contraseña e imprimir comprobantes de credenciales');
 });
+
+test('print views render local svg qr codes for fullcollege ios and android apps', function () {
+    $schoolId = createSchoolForRestablecerTest();
+    app(PermissionRegistrar::class)->setPermissionsTeamId($schoolId);
+
+    $superadmin = User::factory()->create([
+        'current_school_id' => $schoolId,
+        'email' => 'superadmin-qr@permisos-test.cl',
+    ]);
+    $superadmin->syncRolesForSchool($schoolId, ['superadmin']);
+
+    foreach (['a4', 'pos80'] as $format) {
+        $this->actingAs($superadmin)
+            ->get(route('restablecer_clave.imprimir', [
+                'tipo' => 'funcionario',
+                'id' => $superadmin->id,
+                'format' => $format,
+                'incluir_fullcollege' => 1,
+                'fullcollege_user' => '12345678',
+            ]))
+            ->assertOk()
+            ->assertSee('<svg', false)
+            ->assertSee('QR iPhone Fullcollege Apoderados')
+            ->assertSee('QR Android Fullcollege Apoderados')
+            ->assertDontSee('api.qrserver.com');
+    }
+});

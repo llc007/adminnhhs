@@ -159,13 +159,19 @@
             font-size: 13px;
             margin-bottom: 6px;
         }
-        .qr-code-img {
-            width: 140px;
-            height: 140px;
-            object-fit: contain;
+        .qr-code-box {
+            display: inline-block;
+            width: 148px;
+            height: 148px;
             border: 1px solid #ddd;
             padding: 4px;
             background: #fff;
+            box-sizing: border-box;
+        }
+        .qr-code-box svg {
+            display: block;
+            width: 100%;
+            height: 100%;
         }
 
         @media print {
@@ -280,11 +286,11 @@
                         <tr>
                             <td>
                                 <div class="qr-label">iPhone</div>
-                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=https://apps.apple.com/cl/app/fullcollege/id1451558482" class="qr-code-img" alt="QR iPhone Fullcollege">
+                                <div class="qr-code-box" role="img" aria-label="QR iPhone Fullcollege Apoderados">{!! $qrIosSvg !!}</div>
                             </td>
                             <td>
                                 <div class="qr-label">ANDROID</div>
-                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=https://play.google.com/store/apps/details?id=cl.fullcollege.app" class="qr-code-img" alt="QR Android Fullcollege">
+                                <div class="qr-code-box" role="img" aria-label="QR Android Fullcollege Apoderados">{!! $qrAndroidSvg !!}</div>
                             </td>
                         </tr>
                     </table>

@@ -4,10 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Models\Estudiante;
 use App\Models\User;
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Writer;
 use Illuminate\Http\Request;
 
 class RestablecerClavePrintController extends Controller
 {
+    public const FULLCOLLEGE_IOS_URL = 'https://apps.apple.com/cl/app/fullcollege-apoderados/id6480410792';
+
+    public const FULLCOLLEGE_ANDROID_URL = 'https://play.google.com/store/apps/details?id=cl.fullcollege.mobileV3';
+
     /**
      * Render the print view for credential reset slip (A4/Carta or POS80 thermal receipt).
      */
@@ -43,6 +51,8 @@ class RestablecerClavePrintController extends Controller
 
         $school = $user->currentSchool ?? ($persona->school ?? null);
 
+        $qrSize = $format === 'pos80' ? 85 : 140;
+
         $datos = [
             'format' => $format,
             'tipo' => $tipo,
@@ -59,10 +69,22 @@ class RestablecerClavePrintController extends Controller
             'fullcollegeUser' => $request->query('fullcollege_user', ''),
             'fullcollegePassword' => $request->query('fullcollege_password', '12345'),
             'contactoEmail' => $user->email ?? 'contacto@colegio.cl',
+            'qrIosSvg' => $this->generarQrSvg(self::FULLCOLLEGE_IOS_URL, $qrSize),
+            'qrAndroidSvg' => $this->generarQrSvg(self::FULLCOLLEGE_ANDROID_URL, $qrSize),
         ];
 
         $viewName = $format === 'pos80' ? 'print.restablecer_clave_pos80' : 'print.restablecer_clave_a4';
 
         return view($viewName, $datos);
+    }
+
+    private function generarQrSvg(string $url, int $size): string
+    {
+        $renderer = new ImageRenderer(
+            new RendererStyle($size, 1),
+            new SvgImageBackEnd
+        );
+
+        return (new Writer($renderer))->writeString($url);
     }
 }

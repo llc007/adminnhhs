@@ -60,7 +60,8 @@
                     auth()->user()->can('ver-dashboard-gerencia'))
                 <flux:sidebar.group class="grid mb-2" :heading="__('Direccion & Rectoria')">
                     <flux:sidebar.item icon="presentation-chart-line" :href="route('direccion.dashboard')"
-                        :current="request()->routeIs('direccion.dashboard') || request()->routeIs('gerencia.dashboard')" wire:navigate>
+                        :current="request()->routeIs('direccion.dashboard') || request()->routeIs('gerencia.dashboard')"
+                        wire:navigate>
                         {{ __('Reporte Entrevistas') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
@@ -146,16 +147,14 @@
 
                     @if (auth()->user()->hasRole(['superadmin', 'administrador', 'directivo']) || auth()->user()->can('gestionar-funcionarios'))
                         <flux:sidebar.item icon="academic-cap" :href="route('docentes.index')"
-                            :current="request()->routeIs('docentes.*')"
-                            wire:navigate>
+                            :current="request()->routeIs('docentes.*')" wire:navigate>
                             {{ __('Docentes') }}
                         </flux:sidebar.item>
                     @endif
 
                     @if (auth()->user()->hasRole('superadmin') || auth()->user()->can('restablecer-contrasenas'))
                         <flux:sidebar.item icon="key" :href="route('usuarios.restablecer_clave')"
-                            :current="request()->routeIs('usuarios.restablecer_clave')"
-                            wire:navigate>
+                            :current="request()->routeIs('usuarios.restablecer_clave')" wire:navigate>
                             {{ __('Restablecer Contraseña') }}
                         </flux:sidebar.item>
                     @endif
@@ -167,10 +166,7 @@
                     auth()->user()->canAny(['ingresar-atrasos', 'ver-atrasos', 'ver-mis-atrasos'])) &&
                     ($isAdmin || $modulosAtrasos))
                 <flux:sidebar.group :heading="__('Atrasos')" class="grid mt-4">
-                    @if (
-                        (auth()->user()->hasRole('superadmin') ||
-                            auth()->user()->can('ingresar-atrasos')) &&
-                            ($isAdmin || $modulosAtrasos))
+                    @if ((auth()->user()->hasRole('superadmin') || auth()->user()->can('ingresar-atrasos')) && ($isAdmin || $modulosAtrasos))
                         <flux:sidebar.item icon="clock" :href="route('atrasos.index')"
                             :current="request()->routeIs('atrasos.index')" wire:navigate>
                             {{ __('Registrar Atrasos') }}
@@ -234,8 +230,7 @@
                             {{ __('Sincronizar Correos') }}
                         </flux:sidebar.item>
                     @endif
-                    <flux:sidebar.item icon="pencil-square"
-                        :href="route('admin.firmas_docentes')"
+                    <flux:sidebar.item icon="pencil-square" :href="route('admin.firmas_docentes')"
                         :current="request()->routeIs('admin.firmas_docentes')" wire:navigate>
                         {{ __('Firmas Electrónicas') }}
                     </flux:sidebar.item>

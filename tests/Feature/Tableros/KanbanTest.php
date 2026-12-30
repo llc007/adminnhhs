@@ -223,6 +223,25 @@ test('se puede asignar y cambiar el color de una tarjeta usando la paleta permit
     expect($card->color)->toBe('amber');
 });
 
+test('tablero kanban incluye configuracion tactil de arrastre para no bloquear el scroll en movil', function () {
+    $schoolId = crearContextoEscuela();
+    $user = crearUsuarioConRol($schoolId, 'ti');
+    $this->actingAs($user);
+
+    $board = KanbanBoard::create([
+        'nombre' => 'Tablero Movil',
+        'area' => 'TI',
+        'color' => 'sky',
+        'creado_por' => $user->id,
+    ]);
+    $board->crearColumnasPorDefecto();
+
+    $this->get(route('tableros.show', $board))
+        ->assertOk()
+        ->assertSee('delayOnTouchOnly: true', false)
+        ->assertSee('touchStartThreshold: 5', false);
+});
+
 test('el acceso al modulo de tableros respeta los permisos ver-tableros y crear-tableros', function () {
     $schoolId = crearContextoEscuela();
 

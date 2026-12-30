@@ -932,12 +932,12 @@ new class extends Component
                         </x-slot>
                     </flux:kanban.column.header>
 
-                    <!-- Zona droppable con Livewire 4 wire:sort (delay táctil en móvil para priorizar scroll) -->
+                    <!-- Zona droppable con Livewire 4 wire:sort (delay táctil en móvil para priorizar scroll y drag 360° en body) -->
                     <flux:kanban.column.cards
                         wire:sort="moverTarea"
                         wire:sort:group="kanban-cards"
                         wire:sort:group-id="{{ $column->id }}"
-                        x-sort:config="{ delay: 300, delayOnTouchOnly: true, touchStartThreshold: 5, chosenClass: 'kanban-card-dragging' }"
+                        x-sort:config="{ delay: 300, delayOnTouchOnly: true, touchStartThreshold: 5, supportPointer: false, fallbackOnBody: true, fallbackTolerance: 3, chosenClass: 'kanban-card-dragging' }"
                         class="min-h-[3.5rem] max-h-[65dvh] sm:max-h-[calc(100dvh-20rem)] overflow-y-auto overscroll-y-contain kanban-scroll"
                     >
                         @forelse ($column->cards as $card)
@@ -948,7 +948,7 @@ new class extends Component
                                 wire:key="kanban-card-{{ $card->id }}"
                                 wire:sort:item="{{ $card->id }}"
                                 wire:click="abrirTarjeta({{ $card->id }})"
-                                class="group cursor-pointer select-none kanban-card-touch rounded-lg p-3.5 ring-1 shadow-none transition-all {{ $this->cardSurfaceClasses($card->color) }}"
+                                class="group cursor-pointer select-none kanban-card-touch rounded-lg p-3.5 ring-1 shadow-none transition-colors {{ $this->cardSurfaceClasses($card->color) }}"
                             >
                                 <!-- Prioridad / Estado superior -->
                                 @if (in_array($card->prioridad, ['alta', 'urgente'], true) || $card->es_vencida)

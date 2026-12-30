@@ -239,7 +239,9 @@ test('tablero kanban incluye configuracion tactil de arrastre para no bloquear e
     $this->get(route('tableros.show', $board))
         ->assertOk()
         ->assertSee('delayOnTouchOnly: true', false)
-        ->assertSee('touchStartThreshold: 5', false);
+        ->assertSee('touchStartThreshold: 5', false)
+        ->assertSee('supportPointer: false', false)
+        ->assertSee('fallbackOnBody: true', false);
 });
 
 test('el acceso al modulo de tableros respeta los permisos ver-tableros y crear-tableros', function () {
